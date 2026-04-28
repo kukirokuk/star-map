@@ -343,15 +343,20 @@ export function StarField({
 
   const handlePointerMove = useCallback((e) => {
     if (!hoverEnabled) {
-      onHoverRef.current?.(null);
+      if (lastHoverIdxRef.current != null) {
+        lastHoverIdxRef.current = null;
+        onHoverRef.current?.(null);
+      }
       return;
     }
     const now = performance.now();
     if (now - lastHoverUpdateRef.current < 30) return;
     lastHoverUpdateRef.current = now;
     if (!e.intersections || e.intersections.length === 0 || !data) {
-      lastHoverIdxRef.current = null;
-      onHoverRef.current?.(null);
+      if (lastHoverIdxRef.current != null) {
+        lastHoverIdxRef.current = null;
+        onHoverRef.current?.(null);
+      }
       return;
     }
 
@@ -365,8 +370,10 @@ export function StarField({
     });
 
     if (!visibleHit || visibleHit.index == null) {
-      lastHoverIdxRef.current = null;
-      onHoverRef.current?.(null);
+      if (lastHoverIdxRef.current != null) {
+        lastHoverIdxRef.current = null;
+        onHoverRef.current?.(null);
+      }
       return;
     }
 
@@ -386,8 +393,10 @@ export function StarField({
   }, [data, maxDistPc, visibleFromEarthOnly, hoverEnabled]);
 
   const handlePointerLeave = useCallback(() => {
-    lastHoverIdxRef.current = null;
-    onHoverRef.current?.(null);
+    if (lastHoverIdxRef.current != null) {
+      lastHoverIdxRef.current = null;
+      onHoverRef.current?.(null);
+    }
   }, []);
 
   if (!geometry) return null;

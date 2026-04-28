@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useEffect,
+  memo,
   lazy,
   Suspense,
 } from 'react';
@@ -427,6 +428,8 @@ function ControlPanel({
   );
 }
 
+const MemoControlPanel = memo(ControlPanel);
+
 // ─── Loading Screen ───────────────────────────────────────────────────────────
 function LoadingScreen() {
   return (
@@ -496,6 +499,54 @@ function BurningSun({ paused }) {
     </group>
   );
 }
+
+const StarScene = memo(function StarScene({
+  viewMode,
+  paused,
+  handleCameraInteractionChange,
+  data,
+  colorMode,
+  timeOffset,
+  clampedMaxDistPc,
+  visibleFromEarthOnly,
+  selectedStarIndex,
+  isCameraInteracting,
+  handleHover,
+}) {
+  return (
+    <Canvas
+      camera={{ position: [0, 0, 600], fov: 60, near: 0.1, far: 40000 }}
+      gl={{ antialias: false, alpha: false, powerPreference: 'default' }}
+      style={{ background: '#000008' }}
+    >
+      <CameraController
+        mode={viewMode}
+        paused={paused}
+        onInteractionChange={handleCameraInteractionChange}
+      />
+      <BurningSun paused={paused} />
+
+      {data && (
+        <StarField
+          data={data}
+          colorMode={colorMode}
+          viewMode={viewMode}
+          timeOffset={timeOffset}
+          maxDistPc={clampedMaxDistPc}
+          visibleFromEarthOnly={visibleFromEarthOnly}
+          selectedStarIndex={selectedStarIndex}
+          hoverEnabled={!isCameraInteracting}
+          onHoverStar={handleHover}
+          paused={paused}
+        />
+      )}
+
+      <Suspense fallback={null}>
+        <SceneBloom />
+      </Suspense>
+    </Canvas>
+  );
+});
 
 // ─── App ──────────────────────────────────────────────────────────────────────
 export default function App() {
@@ -596,7 +647,13 @@ export default function App() {
     return scored.slice(0, 6);
   }, [namedStars, clampedMaxDistPc, visibleFromEarthOnly]);
 
-  const handleHover = useCallback((info) => setHoveredStar(info), []);
+  const handleHover = useCallback((info) => {
+    setHoveredStar((prev) => {
+      if (!prev && !info) return prev;
+      if (prev && info && prev.idx === info.idx) return prev;
+      return info;
+    });
+  }, []);
   const handleCameraInteractionChange = useCallback((active) => {
     setIsCameraInteracting(active);
     if (active) {
@@ -627,41 +684,23 @@ export default function App() {
       {webglStatus.checked && !webglStatus.supported ? (
         <WebGLFallback reason={webglStatus.reason} />
       ) : (
-        <Canvas
-          camera={{ position: [0, 0, 600], fov: 60, near: 0.1, far: 40000 }}
-          gl={{ antialias: false, alpha: false, powerPreference: 'default' }}
-          style={{ background: '#000008' }}
-        >
-          <CameraController
-            mode={viewMode}
-            paused={paused}
-            onInteractionChange={handleCameraInteractionChange}
-          />
-          <BurningSun paused={paused} />
-
-          {data && (
-            <StarField
-              data={data}
-              colorMode={colorMode}
-              viewMode={viewMode}
-              timeOffset={timeOffset}
-              maxDistPc={clampedMaxDistPc}
-              visibleFromEarthOnly={visibleFromEarthOnly}
-              selectedStarIndex={selectedStarIndex}
-              hoverEnabled={!isCameraInteracting}
-              onHoverStar={handleHover}
-              paused={paused}
-            />
-          )}
-
-          <Suspense fallback={null}>
-            <SceneBloom />
-          </Suspense>
-        </Canvas>
+        <StarScene
+          viewMode={viewMode}
+          paused={paused}
+          handleCameraInteractionChange={handleCameraInteractionChange}
+          data={data}
+          colorMode={colorMode}
+          timeOffset={timeOffset}
+          clampedMaxDistPc={clampedMaxDistPc}
+          visibleFromEarthOnly={visibleFromEarthOnly}
+          selectedStarIndex={selectedStarIndex}
+          isCameraInteracting={isCameraInteracting}
+          handleHover={handleHover}
+        />
       )}
 
       {data && webglStatus.supported && (
-        <ControlPanel
+        <MemoControlPanel
           colorMode={colorMode} setColorMode={setColorMode}
           viewMode={viewMode} setViewMode={setViewMode}
           visibleFromEarthOnly={visibleFromEarthOnly}

@@ -98,6 +98,9 @@ function computeStarPosition(data, idx, timeOffset, morph) {
 
 // ─── Shaders ──────────────────────────────────────────────────────────────────
 const vertexShader = /* glsl */ `
+  precision highp float;
+  precision highp int;
+
   #define MAS_TO_RAD 4.84813681e-9
 
   attribute float aSize;
@@ -149,6 +152,9 @@ const vertexShader = /* glsl */ `
 `;
 
 const fragmentShader = /* glsl */ `
+  precision highp float;
+  precision highp int;
+
   uniform float uMaxDistPc;
   uniform float uVisibleFromEarthOnly;
 
@@ -204,6 +210,7 @@ export function StarField({
   const selectedCoreRef = useRef();
   const connectorPositionAttrRef = useRef();
   const lastHoverUpdateRef = useRef(0);
+  const lastHoverIdxRef = useRef(null);
 
   // Only use refs for callbacks to avoid stale closures in event handlers
   const onHoverRef = useRef(onHoverStar);
@@ -343,6 +350,7 @@ export function StarField({
     if (now - lastHoverUpdateRef.current < 30) return;
     lastHoverUpdateRef.current = now;
     if (!e.intersections || e.intersections.length === 0 || !data) {
+      lastHoverIdxRef.current = null;
       onHoverRef.current?.(null);
       return;
     }
@@ -357,11 +365,14 @@ export function StarField({
     });
 
     if (!visibleHit || visibleHit.index == null) {
+      lastHoverIdxRef.current = null;
       onHoverRef.current?.(null);
       return;
     }
 
     const idx = visibleHit.index;
+    if (lastHoverIdxRef.current === idx) return;
+    lastHoverIdxRef.current = idx;
     const hip = Math.round(data.hipIds[idx]);
     const dist = data.distPcs[idx];
     const mag = data.mags[idx];
@@ -375,6 +386,7 @@ export function StarField({
   }, [data, maxDistPc, visibleFromEarthOnly, hoverEnabled]);
 
   const handlePointerLeave = useCallback(() => {
+    lastHoverIdxRef.current = null;
     onHoverRef.current?.(null);
   }, []);
 

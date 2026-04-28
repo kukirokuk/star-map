@@ -29,17 +29,20 @@ export function CameraController({ mode, paused, onInteractionChange }) {
   useFrame((_, delta) => {
     const controls = controlsRef.current;
     const transition = transitionRef.current;
-    if (!controls || !transition.active) return;
+    if (!controls) return;
 
-    transition.alpha = Math.min(1, transition.alpha + delta * (paused ? 1.6 : 2.6));
-    const smooth = transition.alpha * transition.alpha * (3 - 2 * transition.alpha);
-    camera.position.lerpVectors(transition.start, transition.end, smooth);
-    controls.target.lerp(originRef.current, 0.22);
-    controls.update();
+    if (transition.active) {
+      transition.alpha = Math.min(1, transition.alpha + delta * (paused ? 1.6 : 2.6));
+      const smooth = transition.alpha * transition.alpha * (3 - 2 * transition.alpha);
+      camera.position.lerpVectors(transition.start, transition.end, smooth);
+      controls.target.lerp(originRef.current, 0.22);
 
-    if (transition.alpha >= 1) {
-      transition.active = false;
+      if (transition.alpha >= 1) {
+        transition.active = false;
+      }
     }
+
+    controls.update();
   });
 
   return (

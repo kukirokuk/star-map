@@ -350,7 +350,7 @@ export function StarField({
       return;
     }
     const now = performance.now();
-    if (now - lastHoverUpdateRef.current < 30) return;
+    if (now - lastHoverUpdateRef.current < 50) return;
     lastHoverUpdateRef.current = now;
     if (!e.intersections || e.intersections.length === 0 || !data) {
       if (lastHoverIdxRef.current != null) {
@@ -360,14 +360,19 @@ export function StarField({
       return;
     }
 
-    const visibleHit = e.intersections.find((hit) => {
+    let visibleHit = null;
+    for (let i = 0; i < e.intersections.length; i++) {
+      const hit = e.intersections[i];
       const idx = hit.index;
-      return (
+      if (
         idx != null
         && data.distPcs[idx] <= maxDistPc
         && (!visibleFromEarthOnly || data.mags[idx] <= 6.0)
-      );
-    });
+      ) {
+        visibleHit = hit;
+        break;
+      }
+    }
 
     if (!visibleHit || visibleHit.index == null) {
       if (lastHoverIdxRef.current != null) {

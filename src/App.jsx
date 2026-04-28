@@ -517,6 +517,7 @@ const StarScene = memo(function StarScene({
     <Canvas
       camera={{ position: [0, 0, 600], fov: 60, near: 0.1, far: 40000 }}
       gl={{ antialias: false, alpha: false, powerPreference: 'default' }}
+      raycaster={{ params: { Points: { threshold: 0.18 } } }}
       style={{ background: '#000008' }}
     >
       <CameraController

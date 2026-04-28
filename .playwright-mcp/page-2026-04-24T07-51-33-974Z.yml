@@ -1,0 +1,34 @@
+- generic [ref=e11]:
+  - generic [ref=e12]: 🌌 Stellar Atlas
+  - generic [ref=e13]:
+    - generic [ref=e14]: Color Mode
+    - generic [ref=e15]:
+      - button "📏 Distance" [ref=e16] [cursor=pointer]
+      - button "🌈 Spectral" [ref=e17] [cursor=pointer]
+  - generic [ref=e18]:
+    - generic [ref=e19]: ■ Near
+    - generic [ref=e20]: ■ Close
+    - generic [ref=e21]: ■ Mid
+    - generic [ref=e22]: ■ Far
+    - generic [ref=e23]: ■ Distant
+    - generic [ref=e24]: ■ Remote
+  - generic [ref=e25]: Colors map percentile rank — equal star counts per band
+  - generic [ref=e26]:
+    - generic [ref=e27]: View Mode
+    - generic [ref=e28]:
+      - button "🔭 Observer" [ref=e29] [cursor=pointer]
+      - button "🚀 Inside" [ref=e30] [cursor=pointer]
+  - generic [ref=e31]:
+    - generic [ref=e32]: "⏱ Time: +0 yr"
+    - slider [ref=e33] [cursor=pointer]: "0"
+    - generic [ref=e34]:
+      - generic [ref=e35]: −50k yr
+      - button "J2000" [ref=e36] [cursor=pointer]
+      - generic [ref=e37]: +50k yr
+  - generic [ref=e38]:
+    - generic [ref=e39]: "📡 Max Distance: 326,156 ly"
+    - slider [ref=e40] [cursor=pointer]: "5"
+    - generic [ref=e41]:
+      - generic [ref=e42]: 10 ly
+      - button "All" [ref=e43] [cursor=pointer]
+      - generic [ref=e44]: 100k pc

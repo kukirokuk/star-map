@@ -1,0 +1,33 @@
+- generic [ref=e7]:
+  - generic [ref=e8]: 🌌 Stellar Atlas
+  - generic [ref=e9]:
+    - generic [ref=e10]: Color Mode
+    - generic [ref=e11]:
+      - button "📏 Distance" [ref=e12] [cursor=pointer]
+      - button "🌈 Spectral" [active] [ref=e13] [cursor=pointer]
+  - generic [ref=e14]:
+    - generic [ref=e15]: ■ O/B
+    - generic [ref=e16]: ■ A
+    - generic [ref=e17]: ■ F/G
+    - generic [ref=e18]: ■ G
+    - generic [ref=e19]: ■ K
+    - generic [ref=e20]: ■ M
+  - generic [ref=e22]:
+    - generic [ref=e23]: View Mode
+    - generic [ref=e24]:
+      - button "🔭 Observer" [ref=e25] [cursor=pointer]
+      - button "🚀 Inside" [ref=e26] [cursor=pointer]
+  - generic [ref=e27]:
+    - generic [ref=e28]: "⏱ Time: +0 yr"
+    - slider [ref=e29] [cursor=pointer]: "0"
+    - generic [ref=e30]:
+      - generic [ref=e31]: −50k yr
+      - button "J2000" [ref=e32] [cursor=pointer]
+      - generic [ref=e33]: +50k yr
+  - generic [ref=e34]:
+    - generic [ref=e35]: "📡 Max Distance: 326,156 ly"
+    - slider [ref=e36] [cursor=pointer]: "5"
+    - generic [ref=e37]:
+      - generic [ref=e38]: 10 ly
+      - button "All" [ref=e39] [cursor=pointer]
+      - generic [ref=e40]: 100k pc

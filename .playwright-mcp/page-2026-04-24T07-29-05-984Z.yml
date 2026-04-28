@@ -1,0 +1,46 @@
+- generic [ref=e3]:
+  - generic [ref=e7]:
+    - generic [ref=e8]: 🌌 Stellar Atlas
+    - generic [ref=e9]:
+      - generic [ref=e10]: Color Mode
+      - generic [ref=e11]:
+        - button "📏 Distance" [ref=e12] [cursor=pointer]
+        - button "🌈 Spectral" [ref=e13] [cursor=pointer]
+    - generic [ref=e14]:
+      - generic [ref=e15]: ■ Near
+      - generic [ref=e16]: ■ Mid
+      - generic [ref=e17]: ■ Far
+      - generic [ref=e18]: ■ Very far
+    - generic [ref=e19]:
+      - generic [ref=e20]: View Mode
+      - generic [ref=e21]:
+        - button "🔭 Observer" [ref=e22] [cursor=pointer]
+        - button "🚀 Inside" [ref=e23] [cursor=pointer]
+    - generic [ref=e24]:
+      - generic [ref=e25]: "⏱ Time: +0 yr"
+      - slider [ref=e26] [cursor=pointer]: "0"
+      - generic [ref=e27]:
+        - generic [ref=e28]: −50k yr
+        - button "J2000" [ref=e29] [cursor=pointer]
+        - generic [ref=e30]: +50k yr
+    - generic [ref=e31]:
+      - generic [ref=e32]: "📡 Max Distance: 326,156 ly"
+      - slider [ref=e33] [cursor=pointer]: "5"
+      - generic [ref=e34]:
+        - generic [ref=e35]: 10 ly
+        - button "All" [active] [ref=e36] [cursor=pointer]
+        - generic [ref=e37]: 100k pc
+  - generic [ref=e52]:
+    - generic [ref=e53]: HIP 59796
+    - generic [ref=e54]:
+      - generic [ref=e55]: Distance
+      - generic [ref=e56]: 481.1 ly (147.5 pc)
+    - generic [ref=e57]:
+      - generic [ref=e58]: Magnitude
+      - generic [ref=e59]: "6.29"
+    - generic [ref=e60]:
+      - generic [ref=e61]: Spectral
+      - generic [ref=e62]: K (B-V 1.14)
+    - generic [ref=e63]:
+      - generic [ref=e64]: HIP ID
+      - generic [ref=e65]: "59796"

@@ -3,15 +3,47 @@ import {
   useCallback,
   useMemo,
   useRef,
+  useEffect,
   lazy,
   Suspense,
 } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
 import { useStarData } from './useStarData';
 import { StarField } from './StarField';
 import { CameraController } from './CameraController';
 
 const SceneBloom = lazy(() => import('./SceneBloom'));
+
+function getWebGLSupport() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return { supported: true, reason: '' };
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('no-webgl')) {
+    return {
+      supported: false,
+      reason: 'Disabled via ?no-webgl query parameter.',
+    };
+  }
+
+  try {
+    const renderer = new THREE.WebGLRenderer({
+      antialias: false,
+      alpha: false,
+      powerPreference: 'default',
+      failIfMajorPerformanceCaveat: false,
+    });
+    renderer.dispose();
+    return { supported: true, reason: '' };
+  } catch (error) {
+    return {
+      supported: false,
+      reason: error instanceof Error ? error.message : 'Unknown WebGL error.',
+    };
+  }
+}
 
 const DISTANCE_MILESTONES = [
   {
@@ -399,6 +431,25 @@ function LoadingScreen() {
   );
 }
 
+function WebGLFallback({ reason }) {
+  return (
+    <div className="webgl-fallback">
+      <div className="webgl-fallback-card">
+        <h2>WebGL is unavailable</h2>
+        <p>
+          This environment cannot create a WebGL renderer, so the 3D star map
+          cannot start.
+        </p>
+        {reason && <p className="webgl-fallback-reason">Reason: {reason}</p>}
+        <p>
+          Try running outside the current sandbox or enable GPU/WebGL support
+          in your browser/desktop runtime.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function BurningSun({ paused }) {
   const coreRef = useRef();
   const glowRef = useRef();
@@ -451,6 +502,39 @@ export default function App() {
   const [selectedStarIndex, setSelectedStarIndex] = useState(null);
   const [paused, setPaused] = useState(false);
   const [isCameraInteracting, setIsCameraInteracting] = useState(false);
+  const [webglStatus, setWebglStatus] = useState(() => {
+    const initial = getWebGLSupport();
+    return { checked: true, ...initial };
+  });
+
+  useEffect(() => {
+    function handleError(event) {
+      const message = String(event?.message || '');
+      if (!message.includes('WebGL')) return;
+      setWebglStatus({
+        checked: true,
+        supported: false,
+        reason: message,
+      });
+    }
+
+    function handleRejection(event) {
+      const reasonText = String(event?.reason?.message || event?.reason || '');
+      if (!reasonText.includes('WebGL')) return;
+      setWebglStatus({
+        checked: true,
+        supported: false,
+        reason: reasonText,
+      });
+    }
+
+    window.addEventListener('error', handleError);
+    window.addEventListener('unhandledrejection', handleRejection);
+    return () => {
+      window.removeEventListener('error', handleError);
+      window.removeEventListener('unhandledrejection', handleRejection);
+    };
+  }, []);
 
   const dataMaxDistPc = data?.maxDistPc ?? 1e5;
   const clampedMaxDistPc = Math.max(1, Math.min(maxDistPc, dataMaxDistPc));
@@ -530,41 +614,45 @@ export default function App() {
 
   return (
     <div className="app">
-      {!data && <LoadingScreen />}
+      {!data && webglStatus.supported && <LoadingScreen />}
 
-      <Canvas
-        camera={{ position: [0, 0, 600], fov: 60, near: 0.1, far: 40000 }}
-        gl={{ antialias: false, alpha: false, powerPreference: 'high-performance' }}
-        style={{ background: '#000008' }}
-      >
-        <CameraController
-          mode={viewMode}
-          paused={paused}
-          onInteractionChange={handleCameraInteractionChange}
-        />
-        <BurningSun paused={paused} />
-
-        {data && (
-          <StarField
-            data={data}
-            colorMode={colorMode}
-            viewMode={viewMode}
-            timeOffset={timeOffset}
-            maxDistPc={clampedMaxDistPc}
-            visibleFromEarthOnly={visibleFromEarthOnly}
-            selectedStarIndex={selectedStarIndex}
-            hoverEnabled={!isCameraInteracting}
-            onHoverStar={handleHover}
+      {webglStatus.checked && !webglStatus.supported ? (
+        <WebGLFallback reason={webglStatus.reason} />
+      ) : (
+        <Canvas
+          camera={{ position: [0, 0, 600], fov: 60, near: 0.1, far: 40000 }}
+          gl={{ antialias: false, alpha: false, powerPreference: 'default' }}
+          style={{ background: '#000008' }}
+        >
+          <CameraController
+            mode={viewMode}
             paused={paused}
+            onInteractionChange={handleCameraInteractionChange}
           />
-        )}
+          <BurningSun paused={paused} />
 
-        <Suspense fallback={null}>
-          <SceneBloom />
-        </Suspense>
-      </Canvas>
+          {data && (
+            <StarField
+              data={data}
+              colorMode={colorMode}
+              viewMode={viewMode}
+              timeOffset={timeOffset}
+              maxDistPc={clampedMaxDistPc}
+              visibleFromEarthOnly={visibleFromEarthOnly}
+              selectedStarIndex={selectedStarIndex}
+              hoverEnabled={!isCameraInteracting}
+              onHoverStar={handleHover}
+              paused={paused}
+            />
+          )}
 
-      {data && (
+          <Suspense fallback={null}>
+            <SceneBloom />
+          </Suspense>
+        </Canvas>
+      )}
+
+      {data && webglStatus.supported && (
         <ControlPanel
           colorMode={colorMode} setColorMode={setColorMode}
           viewMode={viewMode} setViewMode={setViewMode}
@@ -580,7 +668,7 @@ export default function App() {
         />
       )}
 
-      <StarTooltip star={hoveredStar} />
+      {webglStatus.supported && <StarTooltip star={hoveredStar} />}
     </div>
   );
 }

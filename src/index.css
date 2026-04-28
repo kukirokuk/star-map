@@ -36,6 +36,47 @@ html, body, #root {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+.webgl-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, #0b1a34 0%, #03050f 55%, #000008 100%);
+  z-index: 90;
+  padding: 24px;
+}
+
+.webgl-fallback-card {
+  max-width: 620px;
+  width: min(92vw, 620px);
+  border: 1px solid rgba(120, 170, 255, 0.25);
+  border-radius: 14px;
+  background: rgba(4, 8, 24, 0.9);
+  box-shadow: 0 8px 44px rgba(0, 0, 0, 0.55);
+  padding: 20px 22px;
+  color: #d4e3ff;
+  line-height: 1.5;
+}
+
+.webgl-fallback-card h2 {
+  font-size: 22px;
+  margin-bottom: 8px;
+}
+
+.webgl-fallback-card p {
+  font-size: 14px;
+  color: rgba(208, 226, 255, 0.88);
+  margin-top: 10px;
+}
+
+.webgl-fallback-reason {
+  color: rgba(255, 198, 122, 0.96) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px !important;
+  word-break: break-word;
+}
+
 /* ── Control Panel ──────────────────────────────────────────── */
 .control-panel {
   position: absolute;

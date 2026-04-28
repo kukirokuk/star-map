@@ -8,7 +8,6 @@ import {
   Suspense,
 } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import * as THREE from 'three';
 import { useStarData } from './useStarData';
 import { StarField } from './StarField';
 import { CameraController } from './CameraController';
@@ -29,13 +28,22 @@ function getWebGLSupport() {
   }
 
   try {
-    const renderer = new THREE.WebGLRenderer({
+    const canvas = document.createElement('canvas');
+    const contextAttrs = {
       antialias: false,
       alpha: false,
       powerPreference: 'default',
       failIfMajorPerformanceCaveat: false,
-    });
-    renderer.dispose();
+    };
+    const gl2 = canvas.getContext('webgl2', contextAttrs);
+    const gl = gl2 || canvas.getContext('webgl', contextAttrs);
+    if (!gl) {
+      return {
+        supported: false,
+        reason: 'WebGL context creation failed in this browser environment.',
+      };
+    }
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
     return { supported: true, reason: '' };
   } catch (error) {
     return {

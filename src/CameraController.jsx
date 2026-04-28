@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 
-export function CameraController({ mode, paused, onInteractionChange }) {
+export function CameraController({ viewMorph, paused, onInteractionChange }) {
   const { camera } = useThree();
   const controlsRef = useRef();
   const originRef = useRef(new THREE.Vector3(0, 0, 0));
@@ -15,16 +15,15 @@ export function CameraController({ mode, paused, onInteractionChange }) {
   });
 
   useEffect(() => {
-    const end = mode === 'space'
-      ? new THREE.Vector3(0, 0, 1200)
-      : new THREE.Vector3(0, 0, 600);
+    const clampedMorph = Math.max(0, Math.min(1, viewMorph));
+    const end = new THREE.Vector3(0, 0, 760 + clampedMorph * 1900);
     transitionRef.current = {
       active: true,
       start: camera.position.clone(),
       end,
       alpha: 0,
     };
-  }, [mode, camera]);
+  }, [viewMorph, camera]);
 
   useFrame((_, delta) => {
     const controls = controlsRef.current;

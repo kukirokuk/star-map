@@ -4,6 +4,14 @@ import { useState, useEffect } from 'react';
 // [nx, ny, nz, dist_pc, ci, mag, pmra_mas, pmdec_mas, ra_rad, dec_rad, hip_id]
 const STRIDE = 44;
 
+function estimateTemperatureK(ci) {
+  if (!Number.isFinite(ci)) return 5772;
+  const t1 = 0.92 * ci + 1.7;
+  const t2 = 0.92 * ci + 0.62;
+  if (t1 <= 0 || t2 <= 0) return 5772;
+  return 4600 * ((1 / t1) + (1 / t2));
+}
+
 export function useStarData() {
   const [data, setData] = useState(null);
 
@@ -29,6 +37,7 @@ export function useStarData() {
       const raRads     = new Float32Array(count);
       const decRads    = new Float32Array(count);
       const hipIds     = new Float32Array(count);
+      const tempKs     = new Float32Array(count);
 
       // Single parse pass: read all fields, collect distances.
       let maxDistPc = 0;
@@ -53,6 +62,7 @@ export function useStarData() {
         distPcs[i]   = dist;
         rawDists[i] = dist;
         cis[i]       = isFinite(ci)    ? ci    : 0.65;
+        tempKs[i]    = estimateTemperatureK(cis[i]);
         mags[i]      = mag;
         pmRas[i]     = isFinite(pmra)  ? pmra  : 0;
         pmDecs[i]    = isFinite(pmdec) ? pmdec : 0;
@@ -81,7 +91,7 @@ export function useStarData() {
       setData({
         count, positions, sizes,
         distPcs, distRanks, cis, mags,
-        pmRas, pmDecs, raRads, decRads, hipIds,
+        pmRas, pmDecs, raRads, decRads, hipIds, tempKs,
         maxDistPc, distP90, distP50, namesMap,
       });
     });

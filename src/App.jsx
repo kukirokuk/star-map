@@ -15,6 +15,7 @@ import { StarField } from './StarField';
 import { CameraController } from './CameraController';
 import { getStarColorRGB, rgbToCss } from './starColor';
 import { buildConstellationModel } from './constellations';
+import { IAU_CONSTELLATIONS, IAU_CONSTELLATION_FACTS, IAU_FAMILIES } from './iauConstellations';
 
 const SceneBloom = lazy(() => import('./SceneBloom'));
 
@@ -182,6 +183,13 @@ function decodePresetPayload(value) {
   } catch {
     return null;
   }
+}
+
+function toWikiTarget(label) {
+  const normalized = String(label || '')
+    .trim()
+    .replace(/\s+/g, '_');
+  return encodeURIComponent(normalized);
 }
 
 const MAS_TO_RAD = 4.84813681e-9;
@@ -567,6 +575,91 @@ function ConstellationTooltip({
   );
 }
 
+function IauConstellationTooltip({ constellation, onOpenWiki, onClearFocus }) {
+  if (!constellation) return null;
+  return (
+    <div className="star-tooltip iau-tooltip">
+      <div className="tooltip-header">
+        <div className="tooltip-name-row">
+          <div className="tooltip-name">{constellation.name}</div>
+          <div className="tooltip-header-actions">
+            <div className="tooltip-id">{constellation.abbr}</div>
+            <div className="tooltip-id">IAU official</div>
+            {onClearFocus && (
+              <button className="tooltip-action-btn" onClick={onClearFocus}>
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="tooltip-stats-grid">
+        <div className="tooltip-stat-card">
+          <span>Hemisphere</span>
+          <strong>{constellation.hemisphere}</strong>
+          <small>Best viewed from this sky region</small>
+        </div>
+        <div className="tooltip-stat-card">
+          <span>Family</span>
+          <strong>{constellation.family}</strong>
+          <small>Traditional grouping</small>
+        </div>
+      </div>
+      <div className="tooltip-row">
+        <span>Zodiac</span>
+        <span>{constellation.zodiac ? 'Yes' : 'No'}</span>
+      </div>
+      <div className="tooltip-row">
+        <span>Best season</span>
+        <span>{constellation.bestSeason}</span>
+      </div>
+      <div className="tooltip-footnote">
+        Official constellations are sky regions. Pattern lines in this map are
+        simplified visual aids and can look different from reference charts.
+      </div>
+      <div className="tooltip-actions-row">
+        {onOpenWiki && (
+          <button className="tooltip-action-btn" onClick={() => onOpenWiki(constellation.name)}>
+            Wiki preview
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function WikiPreview({ preview, onClose, onOpenExternal }) {
+  if (!preview) return null;
+  return (
+    <aside className="wiki-preview">
+      <div className="wiki-preview-header">
+        <div>
+          <strong>{preview.title || 'Wikipedia preview'}</strong>
+          {preview.url && <div className="wiki-preview-url">{preview.url}</div>}
+        </div>
+        <button className="tooltip-action-btn" onClick={onClose}>Close</button>
+      </div>
+      <div className="wiki-preview-body">
+        {preview.loading && <p>Loading preview…</p>}
+        {!preview.loading && preview.error && <p>{preview.error}</p>}
+        {!preview.loading && !preview.error && (
+          <>
+            {preview.thumbnail && (
+              <img className="wiki-preview-image" src={preview.thumbnail} alt={preview.title} />
+            )}
+            <p>{preview.extract || 'No summary available for this page.'}</p>
+          </>
+        )}
+      </div>
+      {preview.url && (
+        <button className="tooltip-primary-btn" onClick={() => onOpenExternal(preview.url)}>
+          Open full article
+        </button>
+      )}
+    </aside>
+  );
+}
+
 // ─── Slider fill helper ───────────────────────────────────────────────────────
 function sliderStyle(val, min, max) {
   const pct = ((val - min) / (max - min)) * 100;
@@ -585,6 +678,7 @@ function ControlPanel({
   observerLocationLabel,
   timeOffset, setTimeOffset,
   maxDistPc, setMaxDistPc, dataMaxDistPc,
+  distanceSliderReversed, setDistanceSliderReversed,
   visibleStarCount,
   notableStars,
   selectedStarIndex,
@@ -600,12 +694,33 @@ function ControlPanel({
   favoritesCount,
   favoriteItems,
   observationSummary,
+  temperatureFilterEnabled,
+  setTemperatureFilterEnabled,
+  temperatureMinK,
+  setTemperatureMinK,
+  temperatureMaxK,
+  setTemperatureMaxK,
+  temperatureRange,
+  iauQuery,
+  setIauQuery,
+  iauHemisphere,
+  setIauHemisphere,
+  iauFamily,
+  setIauFamily,
+  iauOnlyZodiac,
+  setIauOnlyZodiac,
+  iauResults,
+  selectedIauConstellation,
+  onSelectIauConstellation,
 }) {
   const timeYears = Math.round(timeOffset);
   const ly = (maxDistPc * 3.26156).toFixed(0);
   const logVal = Math.log10(maxDistPc);
   const logMin = Math.log10(1);
   const logMax = 5;
+  const distanceSliderUiValue = distanceSliderReversed
+    ? logMax - (logVal - logMin)
+    : logVal;
   const viewModePct = Math.round(viewMorph * 100);
 
   return (
@@ -644,11 +759,15 @@ function ControlPanel({
               <button
                 className="search-result-btn"
                 onClick={() => onSelectSearchResult(result)}
-              >
-                <span>{result.label}</span>
-                <small>{result.type === 'star' ? 'Star' : 'Constellation'}</small>
-              </button>
-            </li>
+                >
+                  <span>{result.label}</span>
+                  <small>
+                    {result.type === 'star'
+                      ? 'Star'
+                      : (result.type === 'iau-constellation' ? 'IAU constellation' : 'Constellation')}
+                  </small>
+                </button>
+              </li>
           ))}
           {searchQuery.trim().length >= 2 && searchResults.length === 0 && (
             <li className="notable-empty">No match in current catalog.</li>
@@ -677,10 +796,10 @@ function ControlPanel({
       <div className="legend">
         {colorMode === 'distance' ? (
           <>
-            <span style={{color:'#00EEFF'}}>■ Near</span>
-            <span style={{color:'#4466FF'}}>■ Close</span>
-            <span style={{color:'#FFFFFF'}}>■ Mid</span>
-            <span style={{color:'#FFD400'}}>■ Far</span>
+            <span style={{color:'#FFFFFF'}}>■ Near</span>
+            <span style={{color:'#7dc6ff'}}>■ Close</span>
+            <span style={{color:'#ffd870'}}>■ Mid</span>
+            <span style={{color:'#ff9854'}}>■ Far</span>
             <span style={{color:'#FF4400'}}>■ Distant</span>
             <span style={{color:'#CC0000'}}>■ Remote</span>
           </>
@@ -746,8 +865,8 @@ function ControlPanel({
         </div>
       </div>
 
-      <div className="control-group" title="Show subtle constellation-like links between bright stars.">
-        <div className="control-label">Constellation Overlay</div>
+      <div className="control-group" title="Show subtle generated star-link overlays.">
+        <div className="control-label">Asterism Overlay</div>
         <div className="toggle-row">
           <button
             className={`toggle-btn ${showConstellations ? 'active' : ''}`}
@@ -763,6 +882,10 @@ function ControlPanel({
           >
             Hide
           </button>
+        </div>
+        <div className="control-help">
+          These links are generated visual guides and may differ from official IAU
+          constellation boundaries in star charts.
         </div>
       </div>
 
@@ -812,7 +935,7 @@ function ControlPanel({
           <span>Star brightness</span>
           <input
             type="range"
-            min={0.7}
+            min={0.55}
             max={1.8}
             step={0.01}
             value={appearance.starIntensity}
@@ -823,7 +946,7 @@ function ControlPanel({
           <span>Shimmer</span>
           <input
             type="range"
-            min={0.65}
+            min={0}
             max={1.5}
             step={0.01}
             value={appearance.shimmerIntensity}
@@ -845,7 +968,7 @@ function ControlPanel({
           <span>Sun size</span>
           <input
             type="range"
-            min={0.82}
+            min={0.4}
             max={1.2}
             step={0.01}
             value={appearance.sunScale}
@@ -856,14 +979,74 @@ function ControlPanel({
           <span>Sun glow</span>
           <input
             type="range"
-            min={0.7}
-            max={1.2}
+            min={0}
+            max={1.6}
             step={0.01}
             value={appearance.sunOpacity}
             onChange={(e) => onSetAppearanceValue('sunOpacity', Number(e.target.value))}
           />
         </label>
       </div>
+
+      {colorMode === 'spectral' && (
+        <div className="control-group" title="Filter stars by estimated temperature range.">
+          <div className="control-label">Temperature Filter</div>
+          <div className="toggle-row">
+            <button
+              className={`toggle-btn ${temperatureFilterEnabled ? 'active' : ''}`}
+              onClick={() => setTemperatureFilterEnabled(true)}
+            >
+              Enabled
+            </button>
+            <button
+              className={`toggle-btn ${!temperatureFilterEnabled ? 'active' : ''}`}
+              onClick={() => setTemperatureFilterEnabled(false)}
+            >
+              Disabled
+            </button>
+          </div>
+          <label className="mini-control">
+            <span>Min temp</span>
+            <input
+              type="range"
+              min={temperatureRange.min}
+              max={temperatureRange.max}
+              step={100}
+              value={temperatureMinK}
+              onChange={(e) => setTemperatureMinK(
+                Math.max(
+                  temperatureRange.min,
+                  Math.min(Number(e.target.value), temperatureMaxK - 100)
+                )
+              )}
+            />
+          </label>
+          <label className="mini-control">
+            <span>{Math.round(temperatureMinK).toLocaleString()} K</span>
+            <span />
+          </label>
+          <label className="mini-control">
+            <span>Max temp</span>
+            <input
+              type="range"
+              min={temperatureRange.min}
+              max={temperatureRange.max}
+              step={100}
+              value={temperatureMaxK}
+              onChange={(e) => setTemperatureMaxK(
+                Math.min(
+                  temperatureRange.max,
+                  Math.max(Number(e.target.value), temperatureMinK + 100)
+                )
+              )}
+            />
+          </label>
+          <label className="mini-control">
+            <span>{Math.round(temperatureMaxK).toLocaleString()} K</span>
+            <span />
+          </label>
+        </div>
+      )}
 
       {/* Time slider */}
       <div className="control-group" title="Apply proper motion forward/backward in time (J2000 reference).">
@@ -899,15 +1082,30 @@ function ControlPanel({
           min={logMin}
           max={logMax}
           step={0.01}
-          value={logVal}
-          style={sliderStyle(logVal, logMin, logMax)}
+          value={distanceSliderUiValue}
+          style={sliderStyle(distanceSliderUiValue, logMin, logMax)}
           title="Logarithmic distance filter from 1 pc to 100,000 pc."
-          onChange={e => setMaxDistPc(Math.pow(10, Number(e.target.value)))}
+          onChange={(e) => {
+            const uiValue = Number(e.target.value);
+            const actual = distanceSliderReversed
+              ? logMax - (uiValue - logMin)
+              : uiValue;
+            setMaxDistPc(Math.pow(10, actual));
+          }}
         />
         <div className="slider-labels">
-          <span>3.3 ly (1 pc)</span>
+          <span>{distanceSliderReversed ? '100k pc' : '3.3 ly (1 pc)'}</span>
           <button className="reset-btn" title="Show the full catalog range." onClick={() => setMaxDistPc(dataMaxDistPc)}>All</button>
-          <span>100k pc</span>
+          <span>{distanceSliderReversed ? '3.3 ly (1 pc)' : '100k pc'}</span>
+        </div>
+        <div className="slider-labels">
+          <button
+            className="reset-btn"
+            onClick={() => setDistanceSliderReversed((prev) => !prev)}
+            title="Reverse slider direction."
+          >
+            {distanceSliderReversed ? 'Direction: Far → Near' : 'Direction: Near → Far'}
+          </button>
         </div>
 
         <div className="milestone-grid">
@@ -979,6 +1177,78 @@ function ControlPanel({
         <div className="control-help">
           Save stars or constellations from tooltip. Streak counts unique days with at least one visit.
         </div>
+      </div>
+
+      <div className="control-group" title="Browse all 88 officially recognized IAU constellations.">
+        <div className="control-label">IAU Constellations (88)</div>
+        <div className="control-help">
+          {IAU_CONSTELLATION_FACTS.note}
+        </div>
+        <input
+          className="search-input"
+          type="text"
+          value={iauQuery}
+          placeholder="Search official constellation…"
+          onChange={(e) => setIauQuery(e.target.value)}
+        />
+        <div className="mini-control">
+          <span>Hemisphere</span>
+          <select
+            className="mini-select"
+            value={iauHemisphere}
+            onChange={(e) => setIauHemisphere(e.target.value)}
+          >
+            <option value="all">All</option>
+            <option value="north">Northern</option>
+            <option value="south">Southern</option>
+            <option value="equatorial">Equatorial</option>
+          </select>
+        </div>
+        <div className="mini-control">
+          <span>Family</span>
+          <select
+            className="mini-select"
+            value={iauFamily}
+            onChange={(e) => setIauFamily(e.target.value)}
+          >
+            <option value="all">All families</option>
+            {IAU_FAMILIES.map((family) => (
+              <option key={family} value={family}>{family}</option>
+            ))}
+          </select>
+        </div>
+        <div className="toggle-row">
+          <button
+            className={`toggle-btn ${iauOnlyZodiac ? 'active' : ''}`}
+            onClick={() => setIauOnlyZodiac(true)}
+          >
+            Zodiac only
+          </button>
+          <button
+            className={`toggle-btn ${!iauOnlyZodiac ? 'active' : ''}`}
+            onClick={() => setIauOnlyZodiac(false)}
+          >
+            All constellations
+          </button>
+        </div>
+        <ul className="search-results iau-result-list">
+          {iauResults.slice(0, 9).map((entry) => (
+            <li key={entry.id}>
+              <button
+                className={`search-result-btn ${
+                  selectedIauConstellation?.id === entry.id ? 'active' : ''
+                }`}
+                onClick={() => onSelectIauConstellation(entry)}
+              >
+                <span>{entry.name}</span>
+                <small>{entry.abbr} · {entry.family}</small>
+              </button>
+            </li>
+          ))}
+          {iauResults.length === 0 && (
+            <li className="notable-empty">No constellation matches current filters.</li>
+          )}
+        </ul>
       </div>
     </div>
   );
@@ -1083,7 +1353,7 @@ const sunCoreFragmentShader = /* glsl */ `
 
 const SUN_UP = new THREE.Vector3(0, 1, 0);
 
-function BurningSun({ paused, sunScale = 1, sunOpacity = 1 }) {
+function BurningSun({ paused, sunScale = 1, sunOpacity = 1, starIntensity = 1 }) {
   const coreMeshRef = useRef();
   const coreMaterialRef = useRef();
   const flameRefs = useRef([]);
@@ -1134,14 +1404,18 @@ function BurningSun({ paused, sunScale = 1, sunOpacity = 1 }) {
         flame.quaternion.copy(tempQuaternion);
         const stretch = 1.0 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2.6 + seed.phase));
         flame.scale.set(seed.width, seed.length * stretch, seed.width);
-        flame.material.opacity = 0.28 + 0.42 * (0.5 + 0.5 * Math.sin(t * 3.1 + seed.phase));
+        const flameWave = 0.5 + 0.5 * Math.sin(t * 3.1 + seed.phase);
+        flame.material.opacity =
+          (0.04 + 0.74 * sunOpacity) * (0.45 + 0.55 * Math.min(1.8, Math.max(0.55, starIntensity)) / 1.8) * flameWave;
       }
     }
   });
 
+  const starCoupling = 0.45 + 0.55 * Math.min(1.8, Math.max(0.55, starIntensity)) / 1.8;
+
   return (
     <group scale={sunScale}>
-      <pointLight intensity={1.45 + 0.35 * sunOpacity} distance={3600} color="#ffbf4f" />
+      <pointLight intensity={(0.35 + 2.15 * sunOpacity) * starCoupling} distance={3600} color="#ffbf4f" />
       <mesh ref={coreMeshRef}>
         <sphereGeometry args={[8.35, 56, 56]} />
         <shaderMaterial
@@ -1152,7 +1426,7 @@ function BurningSun({ paused, sunScale = 1, sunOpacity = 1 }) {
             uTime: { value: 0 },
           }}
           transparent
-          opacity={0.88 + 0.12 * sunOpacity}
+          opacity={(0.25 + 0.75 * sunOpacity) * starCoupling}
           toneMapped={false}
         />
       </mesh>
@@ -1167,7 +1441,7 @@ function BurningSun({ paused, sunScale = 1, sunOpacity = 1 }) {
           <meshBasicMaterial
             color="#ffbe61"
             transparent
-            opacity={0.22 + 0.46 * sunOpacity}
+            opacity={(0.06 + 0.66 * sunOpacity) * starCoupling}
             blending={THREE.AdditiveBlending}
             side={THREE.DoubleSide}
           />
@@ -1196,6 +1470,7 @@ const StarScene = memo(function StarScene({
   selectedConstellationId,
   hoveredStarIndex,
   isCameraInteracting,
+  suppressClickUntil,
   handleHover,
   handleSelectStar,
   handleSelectConstellation,
@@ -1206,6 +1481,9 @@ const StarScene = memo(function StarScene({
   constellationOpacity,
   sunScale,
   sunOpacity,
+  temperatureFilterEnabled,
+  temperatureMinK,
+  temperatureMaxK,
 }) {
   return (
     <Canvas
@@ -1221,7 +1499,12 @@ const StarScene = memo(function StarScene({
         onCameraPoseChange={handleCameraPoseChange}
         requestedPose={requestedCameraPose}
       />
-      <BurningSun paused={paused} sunScale={sunScale} sunOpacity={sunOpacity} />
+      <BurningSun
+        paused={paused}
+        sunScale={sunScale}
+        sunOpacity={sunOpacity}
+        starIntensity={starIntensity}
+      />
 
       {data && (
         <StarField
@@ -1239,6 +1522,7 @@ const StarScene = memo(function StarScene({
           selectedConstellationId={selectedConstellationId}
           hoveredStarIndex={hoveredStarIndex}
           hoverEnabled={!isCameraInteracting}
+          suppressClickUntil={suppressClickUntil}
           onHoverStar={handleHover}
           onSelectStar={handleSelectStar}
           onSelectConstellation={handleSelectConstellation}
@@ -1246,6 +1530,9 @@ const StarScene = memo(function StarScene({
           shimmerIntensity={shimmerIntensity}
           starIntensity={starIntensity}
           constellationOpacity={constellationOpacity}
+          temperatureFilterEnabled={temperatureFilterEnabled}
+          temperatureMinK={temperatureMinK}
+          temperatureMaxK={temperatureMaxK}
         />
       )}
 
@@ -1290,8 +1577,31 @@ export default function App() {
   const [hoveredStar, setHoveredStar] = useState(null);
   const [selectedStar, setSelectedStar] = useState(null);
   const [selectedConstellationId, setSelectedConstellationId] = useState(null);
+  const [selectedIauConstellationId, setSelectedIauConstellationId] = useState(
+    typeof presetSettings.selectedIauConstellationId === 'string'
+      ? presetSettings.selectedIauConstellationId
+      : null
+  );
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [iauQuery, setIauQuery] = useState('');
+  const [iauHemisphere, setIauHemisphere] = useState('all');
+  const [iauFamily, setIauFamily] = useState('all');
+  const [iauOnlyZodiac, setIauOnlyZodiac] = useState(false);
+  const [distanceSliderReversed, setDistanceSliderReversed] = useState(
+    Boolean(presetSettings.distanceSliderReversed)
+  );
+  const [temperatureFilterEnabled, setTemperatureFilterEnabled] = useState(
+    Boolean(presetSettings.temperatureFilterEnabled)
+  );
+  const [temperatureMinK, setTemperatureMinK] = useState(
+    Number.isFinite(presetSettings.temperatureMinK) ? presetSettings.temperatureMinK : 2800
+  );
+  const [temperatureMaxK, setTemperatureMaxK] = useState(
+    Number.isFinite(presetSettings.temperatureMaxK) ? presetSettings.temperatureMaxK : 12000
+  );
+  const [clickSuppressionUntil, setClickSuppressionUntil] = useState(0);
+  const [wikiPreview, setWikiPreview] = useState(null);
   const [cameraPose, setCameraPose] = useState({
     position: Array.isArray(presetPayloadFromUrl?.camera?.position)
       ? [...presetPayloadFromUrl.camera.position]
@@ -1444,6 +1754,15 @@ export default function App() {
     window.localStorage.setItem('star-map-observation-log-v1', JSON.stringify(observationLog));
   }, [observationLog]);
 
+  useEffect(() => {
+    document.documentElement.style.background = appearance.backgroundColor;
+    document.body.style.background = appearance.backgroundColor;
+    return () => {
+      document.documentElement.style.background = '';
+      document.body.style.background = '';
+    };
+  }, [appearance.backgroundColor]);
+
   const dataMaxDistPc = data?.maxDistPc ?? 1e5;
   const clampedMaxDistPc = Math.max(1, Math.min(maxDistPc, dataMaxDistPc));
   const selectedStarIndex = selectedStar?.idx ?? null;
@@ -1459,6 +1778,39 @@ export default function App() {
   const observerDirection = useMemo(
     () => getObserverDirection(observerLocation.lat, observerLocation.lon, new Date(observerTimestamp)),
     [observerLocation.lat, observerLocation.lon, observerTimestamp]
+  );
+  const selectedIauConstellation = useMemo(
+    () => (
+      selectedIauConstellationId
+        ? IAU_CONSTELLATIONS.find((entry) => entry.id === selectedIauConstellationId) ?? null
+        : null
+    ),
+    [selectedIauConstellationId]
+  );
+
+  const temperatureRange = (() => {
+    if (!data?.tempKs?.length) return { min: 2200, max: 18000 };
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < data.tempKs.length; i++) {
+      const t = data.tempKs[i];
+      if (!Number.isFinite(t)) continue;
+      if (t < min) min = t;
+      if (t > max) max = t;
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: 2200, max: 18000 };
+    return {
+      min: Math.max(2000, Math.floor(min / 100) * 100),
+      max: Math.min(20000, Math.ceil(max / 100) * 100),
+    };
+  })();
+  const safeTemperatureMinK = Math.max(
+    temperatureRange.min,
+    Math.min(temperatureMinK, temperatureRange.max - 100)
+  );
+  const safeTemperatureMaxK = Math.max(
+    safeTemperatureMinK + 100,
+    Math.min(temperatureMaxK, temperatureRange.max)
   );
 
   const namedStars = useMemo(() => {
@@ -1552,8 +1904,31 @@ export default function App() {
         label: entry.label,
         payload: entry,
       }));
-    return [...stars, ...constellations].slice(0, 6);
+    const iauConstellations = IAU_CONSTELLATIONS
+      .filter((entry) => (
+        entry.name.toLowerCase().includes(query)
+        || entry.abbr.toLowerCase().includes(query)
+      ))
+      .slice(0, 4)
+      .map((entry) => ({
+        type: 'iau-constellation',
+        id: entry.id,
+        label: entry.name,
+        payload: entry,
+      }));
+    return [...stars, ...constellations, ...iauConstellations].slice(0, 8);
   }, [constellationModel.constellations, namedStars, searchQuery]);
+
+  const iauResults = useMemo(() => {
+    const query = iauQuery.trim().toLowerCase();
+    return IAU_CONSTELLATIONS.filter((entry) => {
+      if (iauHemisphere !== 'all' && entry.hemisphere !== iauHemisphere) return false;
+      if (iauFamily !== 'all' && entry.family !== iauFamily) return false;
+      if (iauOnlyZodiac && !entry.zodiac) return false;
+      if (!query) return true;
+      return entry.name.toLowerCase().includes(query) || entry.abbr.toLowerCase().includes(query);
+    });
+  }, [iauFamily, iauHemisphere, iauOnlyZodiac, iauQuery]);
 
   const observationSummary = useMemo(() => {
     const entries = observationLog.length;
@@ -1617,7 +1992,9 @@ export default function App() {
     setIsCameraInteracting(active);
     if (active) {
       setHoveredStar(null);
+      return;
     }
+    setClickSuppressionUntil(performance.now() + 240);
   }, []);
 
   const handleCameraPoseChange = useCallback((pose) => {
@@ -1634,6 +2011,7 @@ export default function App() {
   const handleSelectHighlightedStar = useCallback((star) => {
     setSelectedStar(star);
     setSelectedConstellationId(null);
+    setSelectedIauConstellationId(null);
     setHoveredStar(star);
     registerObservation({
       kind: 'star',
@@ -1645,6 +2023,7 @@ export default function App() {
   const handleSelectStarFromScene = useCallback((star) => {
     setSelectedStar(star);
     setSelectedConstellationId(null);
+    setSelectedIauConstellationId(null);
     setHoveredStar(star);
     registerObservation({
       kind: 'star',
@@ -1655,6 +2034,7 @@ export default function App() {
 
   const handleSelectConstellationFromScene = useCallback((constellation) => {
     setSelectedConstellationId(constellation.id);
+    setSelectedIauConstellationId(null);
     setSelectedStar(null);
     setHoveredStar(null);
     registerObservation({
@@ -1666,6 +2046,7 @@ export default function App() {
 
   const handleHighlightConstellation = useCallback((constellationId) => {
     setSelectedConstellationId(constellationId);
+    setSelectedIauConstellationId(null);
     setSelectedStar(null);
     setHoveredStar(null);
     const constellation = constellationById.get(constellationId);
@@ -1681,6 +2062,7 @@ export default function App() {
   const handleClearFocus = useCallback(() => {
     setSelectedStar(null);
     setSelectedConstellationId(null);
+    setSelectedIauConstellationId(null);
   }, []);
 
   const handleSelectThemePreset = useCallback((presetId) => {
@@ -1701,14 +2083,32 @@ export default function App() {
     }));
   }, []);
 
+  const handleSelectIauConstellation = useCallback((constellation) => {
+    if (!constellation) return;
+    setSelectedIauConstellationId(constellation.id);
+    setSelectedStar(null);
+    setSelectedConstellationId(null);
+    registerObservation({
+      kind: 'constellation',
+      id: `iau-${constellation.id}`,
+      label: `${constellation.name} (IAU)`,
+    });
+  }, [registerObservation]);
+
   const handleSelectSearchResult = useCallback((result) => {
     if (result.type === 'star' && result.payload) {
       handleSelectHighlightedStar(result.payload);
     } else if (result.type === 'constellation' && result.payload) {
       handleSelectConstellationFromScene(result.payload);
+    } else if (result.type === 'iau-constellation' && result.payload) {
+      handleSelectIauConstellation(result.payload);
     }
     setSearchQuery('');
-  }, [handleSelectConstellationFromScene, handleSelectHighlightedStar]);
+  }, [
+    handleSelectConstellationFromScene,
+    handleSelectHighlightedStar,
+    handleSelectIauConstellation,
+  ]);
 
   const handleToggleFavoriteStar = useCallback((star) => {
     if (!star) return;
@@ -1732,10 +2132,42 @@ export default function App() {
     });
   }, []);
 
-  const handleOpenWiki = useCallback((label) => {
-    const target = encodeURIComponent(String(label || '').trim().replace(/\s+/g, '_'));
+  const handleOpenWiki = useCallback(async (label) => {
+    const target = toWikiTarget(label);
     if (!target) return;
-    window.open(`https://en.wikipedia.org/wiki/${target}`, '_blank', 'noopener,noreferrer');
+    const fallbackUrl = `https://en.wikipedia.org/wiki/${target}`;
+    setWikiPreview({
+      title: String(label || '').trim() || 'Wikipedia',
+      url: fallbackUrl,
+      extract: '',
+      thumbnail: null,
+      loading: true,
+      error: '',
+    });
+    try {
+      const response = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${target}`);
+      if (!response.ok) {
+        throw new Error(`Wikipedia returned ${response.status}`);
+      }
+      const payload = await response.json();
+      setWikiPreview({
+        title: payload.title || String(label || '').trim() || 'Wikipedia',
+        url: payload.content_urls?.desktop?.page || fallbackUrl,
+        extract: payload.extract || '',
+        thumbnail: payload.thumbnail?.source || null,
+        loading: false,
+        error: '',
+      });
+    } catch (error) {
+      setWikiPreview({
+        title: String(label || '').trim() || 'Wikipedia',
+        url: fallbackUrl,
+        extract: '',
+        thumbnail: null,
+        loading: false,
+        error: error instanceof Error ? error.message : 'Could not load Wikipedia preview.',
+      });
+    }
   }, []);
 
   const handleShareTarget = useCallback((target) => {
@@ -1750,6 +2182,11 @@ export default function App() {
         visibleFromEarthOnly,
         observerSkyOnly,
         showConstellations,
+        distanceSliderReversed,
+        temperatureFilterEnabled,
+        temperatureMinK: safeTemperatureMinK,
+        temperatureMaxK: safeTemperatureMaxK,
+        selectedIauConstellationId,
         appearance,
       },
     };
@@ -1779,13 +2216,20 @@ export default function App() {
     clampedMaxDistPc,
     colorMode,
     observerSkyOnly,
+    selectedIauConstellationId,
     showConstellations,
+    distanceSliderReversed,
+    temperatureFilterEnabled,
+    safeTemperatureMinK,
+    safeTemperatureMaxK,
     timeOffset,
     viewMorph,
     visibleFromEarthOnly,
   ]);
 
-  const activeStar = selectedConstellation ? null : (selectedStar ?? hoveredStar);
+  const activeStar = selectedConstellation || selectedIauConstellation
+    ? null
+    : (selectedStar ?? hoveredStar);
   const activeStarConstellation = useMemo(() => {
     if (!activeStar || activeStar.idx == null) return null;
     const constellationId = constellationModel.starToConstellation[activeStar.idx];
@@ -1880,6 +2324,7 @@ export default function App() {
           selectedConstellationId={selectedConstellationId}
           hoveredStarIndex={hoveredStar?.idx ?? null}
           isCameraInteracting={isCameraInteracting}
+          suppressClickUntil={clickSuppressionUntil}
           handleHover={handleHover}
           handleSelectStar={handleSelectStarFromScene}
           handleSelectConstellation={handleSelectConstellationFromScene}
@@ -1890,6 +2335,9 @@ export default function App() {
           constellationOpacity={appearance.constellationOpacity}
           sunScale={appearance.sunScale}
           sunOpacity={appearance.sunOpacity}
+          temperatureFilterEnabled={temperatureFilterEnabled}
+          temperatureMinK={temperatureMinK}
+          temperatureMaxK={temperatureMaxK}
         />
       )}
 
@@ -1907,6 +2355,8 @@ export default function App() {
           timeOffset={timeOffset} setTimeOffset={setTimeOffset}
           maxDistPc={clampedMaxDistPc} setMaxDistPc={setMaxDistPc}
           dataMaxDistPc={dataMaxDistPc}
+          distanceSliderReversed={distanceSliderReversed}
+          setDistanceSliderReversed={setDistanceSliderReversed}
           visibleStarCount={visibleStarCount}
           notableStars={notableStars}
           selectedStarIndex={selectedStarIndex}
@@ -1922,6 +2372,24 @@ export default function App() {
           favoritesCount={favoritesCount}
           favoriteItems={favoriteItems}
           observationSummary={observationSummary}
+          temperatureFilterEnabled={temperatureFilterEnabled}
+          setTemperatureFilterEnabled={setTemperatureFilterEnabled}
+          temperatureMinK={safeTemperatureMinK}
+          setTemperatureMinK={setTemperatureMinK}
+          temperatureMaxK={safeTemperatureMaxK}
+          setTemperatureMaxK={setTemperatureMaxK}
+          temperatureRange={temperatureRange}
+          iauQuery={iauQuery}
+          setIauQuery={setIauQuery}
+          iauHemisphere={iauHemisphere}
+          setIauHemisphere={setIauHemisphere}
+          iauFamily={iauFamily}
+          setIauFamily={setIauFamily}
+          iauOnlyZodiac={iauOnlyZodiac}
+          setIauOnlyZodiac={setIauOnlyZodiac}
+          iauResults={iauResults}
+          selectedIauConstellation={selectedIauConstellation}
+          onSelectIauConstellation={handleSelectIauConstellation}
         />
       )}
 
@@ -1950,6 +2418,20 @@ export default function App() {
           onShareTarget={handleShareTarget}
         />
       )}
+
+      {webglStatus.supported && !selectedConstellation && selectedIauConstellation && (
+        <IauConstellationTooltip
+          constellation={selectedIauConstellation}
+          onOpenWiki={handleOpenWiki}
+          onClearFocus={handleClearFocus}
+        />
+      )}
+
+      <WikiPreview
+        preview={wikiPreview}
+        onClose={() => setWikiPreview(null)}
+        onOpenExternal={(url) => window.open(url, '_blank', 'noopener,noreferrer')}
+      />
     </div>
   );
 }

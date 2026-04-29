@@ -60,6 +60,7 @@ const vertexShader = /* glsl */ `
   attribute float aRaRad;
   attribute float aDecRad;
   attribute float aDistPc;
+  attribute float aTempK;
   attribute float aTwinkle;
 
   uniform float uTime;
@@ -76,6 +77,7 @@ const vertexShader = /* glsl */ `
   varying float vMag;
   varying float vTwinkle;
   varying float vObserverDot;
+  varying float vTempK;
 
   void main() {
     float newRa  = aRaRad  + aPmRa  * uTime * MAS_TO_RAD;
@@ -97,6 +99,7 @@ const vertexShader = /* glsl */ `
     vDist    = aDistPc;
     vMaxDist = uMaxDistPc;
     vMag     = aMag;
+    vTempK   = aTempK;
     vObserverDot = dot(normalize(movedPos), normalize(uObserverDir));
     float twinkleWave = sin(uAnimTime * (0.32 + fract(aTwinkle * 5.0) * 0.62) + aTwinkle * 6.28318);
     vTwinkle = 0.72 + 0.28 * (0.5 + 0.5 * twinkleWave);
@@ -119,6 +122,9 @@ const fragmentShader = /* glsl */ `
   uniform float uMorph;
   uniform float uShimmerIntensity;
   uniform float uStarIntensity;
+  uniform float uTempFilterEnabled;
+  uniform float uTempMinK;
+  uniform float uTempMaxK;
 
   varying vec3  vColor;
   varying float vDist;
@@ -126,14 +132,17 @@ const fragmentShader = /* glsl */ `
   varying float vMag;
   varying float vTwinkle;
   varying float vObserverDot;
+  varying float vTempK;
 
   void main() {
     if (vDist > vMaxDist) discard;
     if (uVisibleFromEarthOnly > 0.5 && vMag > 6.0) discard;
     if (uObserverSkyOnly > 0.5 && vObserverDot < 0.0) discard;
+    if (uTempFilterEnabled > 0.5 && (vTempK < uTempMinK || vTempK > uTempMaxK)) discard;
 
     // Distance fade
-    float fade = 1.0 - smoothstep(uMaxDistPc * 0.85, uMaxDistPc, vDist);
+    float fade =
+      0.30 + 0.70 * (1.0 - smoothstep(uMaxDistPc * 0.82, uMaxDistPc, vDist));
 
     // Radial glow: intensity = (1-r)^3
     vec2 uv = gl_PointCoord - 0.5;
@@ -144,9 +153,11 @@ const fragmentShader = /* glsl */ `
     // Soft corona
     float corona = pow(max(0.0, 1.0 - r * 1.6), 6.0);
 
-    float shimmer = (0.85 + 0.35 * vTwinkle) * uShimmerIntensity;
+    float twinkle = 0.85 + 0.35 * vTwinkle;
+    float shimmer = mix(1.0, twinkle, clamp(uShimmerIntensity, 0.0, 1.0));
+    float shimmerBoost = 1.0 + max(0.0, uShimmerIntensity - 1.0) * 0.35;
     float spaceBoost = mix(1.0, 1.7, pow(uMorph, 1.2));
-    vec3 color = vColor * shimmer * uStarIntensity;
+    vec3 color = vColor * shimmer * shimmerBoost * uStarIntensity;
     gl_FragColor = vec4(
       color * (glow + corona * 0.5) * spaceBoost,
       (glow + corona * 0.3) * fade * shimmer * mix(1.0, 1.22, uMorph)
@@ -177,6 +188,10 @@ export function StarField({
   shimmerIntensity = 1,
   starIntensity = 1,
   constellationOpacity = 1,
+  suppressClickUntil = 0,
+  temperatureFilterEnabled = false,
+  temperatureMinK = 2400,
+  temperatureMaxK = 14000,
 }) {
   const groupRef = useRef();
   const pointsRef = useRef();
@@ -268,6 +283,12 @@ export function StarField({
     if (!data || idx == null || idx < 0 || idx >= data.count) return false;
     if (data.distPcs[idx] > maxDistPc) return false;
     if (visibleFromEarthOnly && data.mags[idx] > 6.0) return false;
+    if (
+      temperatureFilterEnabled
+      && (data.tempKs[idx] < temperatureMinK || data.tempKs[idx] > temperatureMaxK)
+    ) {
+      return false;
+    }
     if (!observerSkyOnly) return true;
 
     const local = computeStarPosition(data, idx, timeOffset, morphValue);
@@ -279,7 +300,16 @@ export function StarField({
       + (local[2] / mag) * observerDirectionRef.current.z
     );
     return dot >= 0;
-  }, [data, maxDistPc, visibleFromEarthOnly, observerSkyOnly, timeOffset]);
+  }, [
+    data,
+    maxDistPc,
+    observerSkyOnly,
+    temperatureFilterEnabled,
+    temperatureMaxK,
+    temperatureMinK,
+    timeOffset,
+    visibleFromEarthOnly,
+  ]);
 
   const getBestVisibleHit = useCallback((e) => {
     if (!data || !e.intersections || e.intersections.length === 0 || !groupRef.current) {
@@ -360,6 +390,7 @@ export function StarField({
     geo.setAttribute('aRaRad',   new THREE.BufferAttribute(data.raRads,    1));
     geo.setAttribute('aDecRad',  new THREE.BufferAttribute(data.decRads,   1));
     geo.setAttribute('aDistPc',  new THREE.BufferAttribute(data.distPcs,   1));
+    geo.setAttribute('aTempK',   new THREE.BufferAttribute(data.tempKs,    1));
     geo.setAttribute('aMag',     new THREE.BufferAttribute(data.mags,      1));
     const twinkles = new Float32Array(data.count);
     for (let i = 0; i < data.count; i++) {
@@ -389,6 +420,9 @@ export function StarField({
       materialRef.current.uniforms.uObserverDir.value.copy(observerDirectionRef.current);
       materialRef.current.uniforms.uShimmerIntensity.value = shimmerIntensity;
       materialRef.current.uniforms.uStarIntensity.value = starIntensity;
+      materialRef.current.uniforms.uTempFilterEnabled.value = temperatureFilterEnabled ? 1 : 0;
+      materialRef.current.uniforms.uTempMinK.value = temperatureMinK;
+      materialRef.current.uniforms.uTempMaxK.value = temperatureMaxK;
     }
 
     if (!pausedRef.current && groupRef.current && morphRef.current < 0.999) {
@@ -672,6 +706,7 @@ export function StarField({
 
   const handlePointClick = useCallback((e) => {
     if (!data) return;
+    if (suppressClickUntil > 0 && performance.now() < suppressClickUntil) return;
     const idx = getBestVisibleHit(e);
     if (idx == null) return;
     const hip = Math.round(data.hipIds[idx]);
@@ -688,7 +723,7 @@ export function StarField({
       ra: data.raRads[idx],
       dec: data.decRads[idx],
     });
-  }, [data, getBestVisibleHit]);
+  }, [data, getBestVisibleHit, suppressClickUntil]);
 
   const handleConstellationClick = useCallback((e) => {
     if (!onSelectConstellationRef.current || !derivedConstellationModel.pairToConstellation.length) return;
@@ -746,6 +781,9 @@ export function StarField({
             uMorph: { value: viewMorph },
             uShimmerIntensity: { value: shimmerIntensity },
             uStarIntensity: { value: starIntensity },
+            uTempFilterEnabled: { value: temperatureFilterEnabled ? 1 : 0 },
+            uTempMinK: { value: temperatureMinK },
+            uTempMaxK: { value: temperatureMaxK },
             uCatalogMaxDistPc: { value: data.maxDistPc },
           }}
           blending={THREE.AdditiveBlending}

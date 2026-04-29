@@ -201,17 +201,22 @@ export function StarField({
   const connectorPositionAttrRef = useRef();
   const lastHoverUpdateRef = useRef(0);
   const lastHoverIdxRef = useRef(null);
+  const pendingHoverIdxRef = useRef(null);
+  const pendingHoverSinceRef = useRef(0);
   const onSelectRef = useRef(onSelectStar);
   const onSelectConstellationRef = useRef(onSelectConstellation);
   const pickLocalPosRef = useRef(new THREE.Vector3());
   const pickWorldPosRef = useRef(new THREE.Vector3());
   const pickScreenPosRef = useRef(new THREE.Vector3());
+  const cameraDirectionRef = useRef(new THREE.Vector3(0, 0, 1));
   const observerDirectionRef = useRef(new THREE.Vector3(0, 0, 1));
   const observerRingQuaternionRef = useRef(new THREE.Quaternion());
   const observerRingBaseNormalRef = useRef(new THREE.Vector3(0, 0, 1));
   const hoverRingQuaternionRef = useRef(new THREE.Quaternion());
   const hoverRingBaseNormalRef = useRef(new THREE.Vector3(0, 0, 1));
   const hoverClearDeadlineRef = useRef(0);
+  const cameraRightRef = useRef(new THREE.Vector3(1, 0, 0));
+  const cameraUpRef = useRef(new THREE.Vector3(0, 1, 0));
   const derivedConstellationModel = useMemo(
     () => constellationModel ?? buildConstellationModel(data),
     [constellationModel, data]
@@ -285,6 +290,10 @@ export function StarField({
     const local = pickLocalPosRef.current;
     const world = pickWorldPosRef.current;
     const screen = pickScreenPosRef.current;
+    const outsideSphereMode = morphRef.current < 0.08 && camera.position.length() > 520;
+    if (outsideSphereMode) {
+      cameraDirectionRef.current.copy(camera.position).normalize();
+    }
     let best = null;
     let bestScore = Number.POSITIVE_INFINITY;
     const maxPointerDistanceSq = 0.0045;
@@ -294,11 +303,18 @@ export function StarField({
       const idx = hit.index;
       if (idx == null || !isVisibleByFilters(idx)) continue;
 
-      const pickMorph =
-        morphRef.current < 0.08 && camera.position.length() > 520 ? 0 : morphRef.current;
+      const pickMorph = outsideSphereMode ? 0 : morphRef.current;
       const pos = computeStarPosition(data, idx, timeOffset, pickMorph);
       if (!pos) continue;
       local.set(pos[0], pos[1], pos[2]);
+      if (outsideSphereMode) {
+        const inv = 1 / (Math.hypot(local.x, local.y, local.z) || 1);
+        const facing =
+          local.x * inv * cameraDirectionRef.current.x
+          + local.y * inv * cameraDirectionRef.current.y
+          + local.z * inv * cameraDirectionRef.current.z;
+        if (facing < 0.1) continue;
+      }
       world.copy(local).applyMatrix4(groupRef.current.matrixWorld);
       screen.copy(world).project(camera);
       const dx = screen.x - pointer.x;
@@ -548,6 +564,8 @@ export function StarField({
     }
 
     if (selectedConstellation) {
+      cameraRightRef.current.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+      cameraUpRef.current.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
       for (let i = 0; i < constellationMarkerRefs.current.length; i++) {
         const marker = constellationMarkerRefs.current[i];
         const label = constellationLabelRefs.current[i];
@@ -570,10 +588,22 @@ export function StarField({
           const magnitude =
             Math.hypot(markerPosition[0], markerPosition[1], markerPosition[2]) || 1;
           label.visible = true;
+          const labelX =
+            markerPosition[0]
+            + cameraRightRef.current.x * 0.02
+            + cameraUpRef.current.x * 0.012;
+          const labelY =
+            markerPosition[1]
+            + cameraRightRef.current.y * 0.02
+            + cameraUpRef.current.y * 0.012;
+          const labelZ =
+            markerPosition[2]
+            + cameraRightRef.current.z * 0.02
+            + cameraUpRef.current.z * 0.012;
           label.position.set(
-            markerPosition[0] + (markerPosition[0] / magnitude) * 0.03,
-            markerPosition[1] + (markerPosition[1] / magnitude) * 0.03,
-            markerPosition[2] + (markerPosition[2] / magnitude) * 0.03
+            labelX + (markerPosition[0] / magnitude) * 0.014,
+            labelY + (markerPosition[1] / magnitude) * 0.014,
+            labelZ + (markerPosition[2] / magnitude) * 0.014
           );
           label.quaternion.copy(camera.quaternion);
         }
@@ -602,6 +632,8 @@ export function StarField({
 
     const idx = getBestVisibleHit(e);
     if (idx == null) {
+      pendingHoverIdxRef.current = null;
+      pendingHoverSinceRef.current = 0;
       if (lastHoverIdxRef.current != null) {
         if (now >= hoverClearDeadlineRef.current) {
           lastHoverIdxRef.current = null;
@@ -611,8 +643,20 @@ export function StarField({
       return;
     }
 
-    if (lastHoverIdxRef.current === idx) return;
+    if (lastHoverIdxRef.current === idx) {
+      pendingHoverIdxRef.current = null;
+      pendingHoverSinceRef.current = 0;
+      return;
+    }
+    if (pendingHoverIdxRef.current !== idx) {
+      pendingHoverIdxRef.current = idx;
+      pendingHoverSinceRef.current = now;
+      return;
+    }
+    if (now - pendingHoverSinceRef.current < 68) return;
     hoverClearDeadlineRef.current = now + 130;
+    pendingHoverIdxRef.current = null;
+    pendingHoverSinceRef.current = 0;
     lastHoverIdxRef.current = idx;
     const hip = Math.round(data.hipIds[idx]);
     const dist = data.distPcs[idx];
@@ -671,6 +715,8 @@ export function StarField({
       lastHoverIdxRef.current = null;
       onHoverRef.current?.(null);
     }
+    pendingHoverIdxRef.current = null;
+    pendingHoverSinceRef.current = 0;
     hoverClearDeadlineRef.current = 0;
   }, []);
 
@@ -830,10 +876,10 @@ export function StarField({
               constellationLabelRefs.current[markerIndex] = el;
             }}
             position={[0, 0, 0]}
-            fontSize={0.02}
-            color="#f8e7bc"
+            fontSize={0.031}
+            color="#fff4cd"
             outlineColor="#0b1020"
-            outlineWidth={0.002}
+            outlineWidth={0.0032}
             anchorX="left"
             anchorY="middle"
             renderOrder={6}

@@ -155,6 +155,35 @@ const THEME_PRESETS = {
   },
 };
 
+function encodePresetPayload(payload) {
+  try {
+    const json = JSON.stringify(payload);
+    const bytes = new TextEncoder().encode(json);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    const b64 = btoa(binary);
+    return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  } catch {
+    return '';
+  }
+}
+
+function decodePresetPayload(value) {
+  try {
+    const normalized = String(value || '')
+      .replace(/-/g, '+')
+      .replace(/_/g, '/');
+    const padded = normalized + '==='.slice((normalized.length + 3) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const json = new TextDecoder().decode(bytes);
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+
 const MAS_TO_RAD = 4.84813681e-9;
 
 function getJulianDate(date) {
@@ -1152,6 +1181,8 @@ const StarScene = memo(function StarScene({
   viewMorph,
   paused,
   handleCameraInteractionChange,
+  handleCameraPoseChange,
+  requestedCameraPose,
   data,
   colorMode,
   timeOffset,
@@ -1187,6 +1218,8 @@ const StarScene = memo(function StarScene({
       <CameraController
         paused={paused}
         onInteractionChange={handleCameraInteractionChange}
+        onCameraPoseChange={handleCameraPoseChange}
+        requestedPose={requestedCameraPose}
       />
       <BurningSun paused={paused} sunScale={sunScale} sunOpacity={sunOpacity} />
 
@@ -1226,19 +1259,54 @@ const StarScene = memo(function StarScene({
 // ─── App ──────────────────────────────────────────────────────────────────────
 export default function App() {
   const data = useStarData();
+  const presetPayloadFromUrl = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('preset');
+    return raw ? decodePresetPayload(raw) : null;
+  }, []);
+  const presetSettings = presetPayloadFromUrl?.settings ?? {};
 
-  const [colorMode, setColorMode] = useState('distance');
-  const [viewMorph, setViewMorph] = useState(0);
-  const [visibleFromEarthOnly, setVisibleFromEarthOnly] = useState(false);
-  const [showConstellations, setShowConstellations] = useState(false);
-  const [observerSkyOnly, setObserverSkyOnly] = useState(false);
-  const [timeOffset, setTimeOffset] = useState(0);
-  const [maxDistPc, setMaxDistPc] = useState(1e5);
+  const [colorMode, setColorMode] = useState(
+    presetSettings.colorMode === 'spectral' ? 'spectral' : 'distance'
+  );
+  const [viewMorph, setViewMorph] = useState(
+    Number.isFinite(presetSettings.viewMorph) ? clamp01(presetSettings.viewMorph) : 0
+  );
+  const [visibleFromEarthOnly, setVisibleFromEarthOnly] = useState(
+    Boolean(presetSettings.visibleFromEarthOnly)
+  );
+  const [showConstellations, setShowConstellations] = useState(
+    Boolean(presetSettings.showConstellations)
+  );
+  const [observerSkyOnly, setObserverSkyOnly] = useState(
+    Boolean(presetSettings.observerSkyOnly)
+  );
+  const [timeOffset, setTimeOffset] = useState(
+    Number.isFinite(presetSettings.timeOffset) ? presetSettings.timeOffset : 0
+  );
+  const [maxDistPc, setMaxDistPc] = useState(
+    Number.isFinite(presetSettings.maxDistPc) ? Math.max(1, presetSettings.maxDistPc) : 1e5
+  );
   const [hoveredStar, setHoveredStar] = useState(null);
   const [selectedStar, setSelectedStar] = useState(null);
   const [selectedConstellationId, setSelectedConstellationId] = useState(null);
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [cameraPose, setCameraPose] = useState({
+    position: Array.isArray(presetPayloadFromUrl?.camera?.position)
+      ? [...presetPayloadFromUrl.camera.position]
+      : [0, 0, 760],
+    target: Array.isArray(presetPayloadFromUrl?.camera?.target)
+      ? [...presetPayloadFromUrl.camera.target]
+      : [0, 0, 0],
+  });
+  const [requestedCameraPose, setRequestedCameraPose] = useState(() => (
+    presetPayloadFromUrl?.camera
+      && Array.isArray(presetPayloadFromUrl.camera.position)
+      && Array.isArray(presetPayloadFromUrl.camera.target)
+      ? presetPayloadFromUrl.camera
+      : null
+  ));
   const [observerTimestamp, setObserverTimestamp] = useState(() => Date.now());
   const [observerLocation, setObserverLocation] = useState({
     lat: 0,
@@ -1251,17 +1319,28 @@ export default function App() {
   const [appearance, setAppearance] = useState(() => {
     try {
       const saved = window.localStorage.getItem('star-map-appearance-v1');
-      if (!saved) return { ...THEME_PRESETS.classic, themePreset: 'classic' };
+      if (!saved) {
+        return {
+          ...THEME_PRESETS.classic,
+          ...(presetSettings.appearance || {}),
+          themePreset: presetSettings.appearance ? 'shared' : 'classic',
+        };
+      }
       const parsed = JSON.parse(saved);
       return {
         ...THEME_PRESETS.classic,
         ...parsed,
+        ...(presetSettings.appearance || {}),
         themePreset: parsed.themePreset && THEME_PRESETS[parsed.themePreset]
           ? parsed.themePreset
-          : 'classic',
+          : (presetSettings.appearance ? 'shared' : 'classic'),
       };
     } catch {
-      return { ...THEME_PRESETS.classic, themePreset: 'classic' };
+      return {
+        ...THEME_PRESETS.classic,
+        ...(presetSettings.appearance || {}),
+        themePreset: presetSettings.appearance ? 'shared' : 'classic',
+      };
     }
   });
   const [favorites, setFavorites] = useState(() => {
@@ -1541,6 +1620,17 @@ export default function App() {
     }
   }, []);
 
+  const handleCameraPoseChange = useCallback((pose) => {
+    if (!pose || !Array.isArray(pose.position) || !Array.isArray(pose.target)) return;
+    setCameraPose({
+      position: [...pose.position],
+      target: [...pose.target],
+    });
+    if (requestedCameraPose) {
+      setRequestedCameraPose(null);
+    }
+  }, [requestedCameraPose]);
+
   const handleSelectHighlightedStar = useCallback((star) => {
     setSelectedStar(star);
     setSelectedConstellationId(null);
@@ -1651,6 +1741,7 @@ export default function App() {
   const handleShareTarget = useCallback((target) => {
     const payload = {
       target,
+      camera: cameraPose,
       settings: {
         colorMode,
         viewMorph: Number(viewMorph.toFixed(2)),
@@ -1662,11 +1753,16 @@ export default function App() {
         appearance,
       },
     };
-    const text = `Star Map preset\n${JSON.stringify(payload)}`;
+    const encoded = encodePresetPayload(payload);
+    const shareUrl = encoded
+      ? `${window.location.origin}${window.location.pathname}?preset=${encoded}`
+      : window.location.href;
+    const text = `Star Map preset: ${target?.label || 'Discovery'}\n${shareUrl}`;
     if (navigator.share) {
       navigator.share({
         title: `Star Map • ${target?.label || 'Discovery'}`,
         text,
+        url: shareUrl,
       }).catch((error) => {
         console.warn('Share was cancelled or failed:', error);
       });
@@ -1679,6 +1775,7 @@ export default function App() {
     }
   }, [
     appearance,
+    cameraPose,
     clampedMaxDistPc,
     colorMode,
     observerSkyOnly,
@@ -1768,6 +1865,8 @@ export default function App() {
           viewMorph={viewMorph}
           paused={paused}
           handleCameraInteractionChange={handleCameraInteractionChange}
+          handleCameraPoseChange={handleCameraPoseChange}
+          requestedCameraPose={requestedCameraPose}
           data={data}
           colorMode={colorMode}
           timeOffset={timeOffset}

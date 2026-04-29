@@ -22,3 +22,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Playwright MCP artifacts
+.playwright-mcp/
+
+# Screenshots
+*.png
+filter-tab.png
+tab-ui-check.png
+ui-check-1.png

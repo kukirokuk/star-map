@@ -232,6 +232,7 @@ export function StarField({
   const hoverClearDeadlineRef = useRef(0);
   const cameraRightRef = useRef(new THREE.Vector3(1, 0, 0));
   const cameraUpRef = useRef(new THREE.Vector3(0, 1, 0));
+  const pointerDownClientRef = useRef({ x: 0, y: 0 });
   const derivedConstellationModel = useMemo(
     () => constellationModel ?? buildConstellationModel(data),
     [constellationModel, data]
@@ -707,6 +708,11 @@ export function StarField({
   const handlePointClick = useCallback((e) => {
     if (!data) return;
     if (suppressClickUntil > 0 && performance.now() < suppressClickUntil) return;
+    const movedPx = Math.hypot(
+      (e.nativeEvent?.clientX ?? 0) - pointerDownClientRef.current.x,
+      (e.nativeEvent?.clientY ?? 0) - pointerDownClientRef.current.y
+    );
+    if (movedPx > 6) return;
     const idx = getBestVisibleHit(e);
     if (idx == null) return;
     const hip = Math.round(data.hipIds[idx]);
@@ -762,6 +768,12 @@ export function StarField({
       <points
         ref={pointsRef}
         geometry={geometry}
+        onPointerDown={(e) => {
+          pointerDownClientRef.current = {
+            x: e.nativeEvent?.clientX ?? 0,
+            y: e.nativeEvent?.clientY ?? 0,
+          };
+        }}
         onPointerMove={hoverEnabled ? handlePointerMove : undefined}
         onPointerLeave={handlePointerLeave}
         onClick={handlePointClick}

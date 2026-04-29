@@ -1,0 +1,36 @@
+{
+	"folders": [
+		{
+			"path": "."
+		}
+	],
+	"settings": {
+		"workbench.colorCustomizations": {
+			"activityBar.activeBackground": "#620ab4",
+			"activityBar.background": "#000000",
+			"activityBar.foreground": "#000000",
+			"activityBar.inactiveForeground": "#ffffff99",
+			"activityBarBadge.background": "#620ab4",
+			"activityBarBadge.foreground": "#ffffff",
+			"commandCenter.border": "#620ab4",
+			"sash.hoverBorder": "#620ab4",
+			"statusBar.background": "#000000",
+			"statusBar.foreground": "#e7e7e7",
+			"statusBarItem.hoverBackground": "#620ab4",
+			"statusBarItem.remoteBackground": "#000000",
+			"statusBarItem.remoteForeground": "#e7e7e7",
+			"titleBar.activeBackground": "#620ab4",
+			"titleBar.activeForeground": "#e7e7e7",
+			"titleBar.inactiveBackground": "#620ab4",
+			"titleBar.inactiveForeground": "#e7e7e799",
+			"editor.lineHighlightBorder": "#000000",
+			"editor.lineHighlightBackground": "#000000",
+
+		},
+		"makefile.configureOnOpen": false,
+		"cSpell.words": [
+		],
+		"python.languageServer": "Jedi",
+		"git.ignoreLimitWarning": true,
+	}
+}

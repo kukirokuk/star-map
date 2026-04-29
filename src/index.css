@@ -116,15 +116,13 @@ html, body, #root {
   backdrop-filter: blur(16px);
   border: 1px solid rgba(118, 176, 255, 0.24);
   border-radius: 16px;
-  padding: 16px 14px 14px;
-  display: flex; flex-direction: column; gap: 14px;
+  padding: 0;
+  display: flex; flex-direction: row;
   z-index: 10;
-  overflow-y: auto;
+  overflow: hidden;
   box-shadow:
     0 16px 40px rgba(0, 0, 0, 0.58),
     inset 0 1px 0 rgba(180, 220, 255, 0.08);
-  scrollbar-width: thin;
-  scrollbar-color: rgba(126, 170, 255, 0.45) transparent;
   isolation: isolate;
 }
 
@@ -143,6 +141,179 @@ html, body, #root {
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
   padding: 1px;
+}
+
+/* ── Vertical Tab Bar ────────────────────────────────────────────── */
+.tab-bar {
+  width: 52px;
+  min-width: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 0;
+  gap: 4px;
+  border-right: 1px solid rgba(118, 176, 255, 0.12);
+  background: rgba(6, 12, 30, 0.38);
+}
+
+.tab-btn {
+  width: 44px;
+  height: 46px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(182, 208, 255, 0.48);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  padding: 0;
+}
+
+.tab-btn:hover {
+  color: rgba(220, 236, 255, 0.82);
+  background: rgba(90, 140, 255, 0.1);
+  border-color: rgba(100, 150, 255, 0.2);
+}
+
+.tab-btn.active {
+  color: #d4eaff;
+  background: rgba(55, 95, 220, 0.22);
+  border-color: rgba(118, 172, 255, 0.38);
+}
+
+.tab-icon {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.tab-label {
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 580;
+  line-height: 1;
+}
+
+.tab-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(126, 170, 255, 0.35) transparent;
+  min-width: 0;
+}
+
+.tab-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(118, 170, 255, 0.14);
+}
+
+.tab-panel-title {
+  font-size: 17px;
+  font-weight: 650;
+  color: #cfe0ff;
+  letter-spacing: 0.01em;
+}
+
+.tab-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tab-section-title {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: rgba(175, 204, 255, 0.5);
+  text-transform: uppercase;
+  font-weight: 580;
+  padding: 0 1px;
+}
+
+/* ── Color Mode Swatches ─────────────────────────────────────────── */
+.color-mode-swatch-row {
+  display: flex;
+  gap: 6px;
+}
+
+.color-mode-swatch-btn {
+  flex: 1;
+  border: 1px solid rgba(108, 163, 255, 0.22);
+  background: linear-gradient(180deg, rgba(19, 34, 73, 0.52) 0%, rgba(9, 17, 39, 0.52) 100%);
+  border-radius: 9px;
+  padding: 8px 6px 7px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.color-mode-swatch-btn:hover {
+  border-color: rgba(132, 186, 255, 0.46);
+}
+
+.color-mode-swatch-btn.active {
+  border-color: rgba(134, 198, 255, 0.7);
+  background: linear-gradient(180deg, rgba(45, 78, 170, 0.76) 0%, rgba(28, 54, 120, 0.74) 100%);
+  box-shadow: 0 0 0 1px rgba(120, 182, 255, 0.22), 0 0 14px rgba(72, 128, 255, 0.2);
+}
+
+.color-mode-swatch-btn span {
+  font-size: 11px;
+  color: rgba(210, 228, 255, 0.8);
+  font-weight: 560;
+}
+
+.color-mode-swatch-btn.active span {
+  color: #f2f8ff;
+}
+
+.swatch-gradient {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.swatch-distance {
+  background: linear-gradient(to right, #FFFFFF, #7dc6ff, #ffd870, #ff9854, #CC0000);
+}
+
+.swatch-spectral {
+  background: linear-gradient(to right, #7388FF, #AACCFF, #FFF5CC, #FF7700, #FF2200);
+}
+
+/* ── Status Chips ────────────────────────────────────────────────── */
+.status-badge {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.status-chip {
+  font-size: 10px;
+  color: rgba(196, 218, 255, 0.68);
+  background: rgba(34, 55, 108, 0.42);
+  border: 1px solid rgba(108, 158, 255, 0.18);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+
+/* Distance pill in tooltip */
+.tooltip-pill-dist {
+  font-weight: 600;
+  color: rgba(232, 241, 255, 0.92);
 }
 
 .panel-title {

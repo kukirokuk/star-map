@@ -357,31 +357,7 @@ function StarTooltip({
             {spec} class
           </span>
           <span className="tooltip-pill">{visibilityHint(star.mag)}</span>
-        </div>
-      </div>
-
-      <div className="tooltip-stats-grid">
-        <div className="tooltip-stat-card">
-          <span>Distance</span>
-          <strong>{ly} ly</strong>
-          <small>{star.dist.toFixed(1)} pc</small>
-        </div>
-        <div className="tooltip-stat-card">
-          <span>Brightness</span>
-          <strong>m {star.mag.toFixed(2)}</strong>
-          <small>M {absMag.toFixed(2)}</small>
-        </div>
-        {temp && (
-          <div className="tooltip-stat-card">
-            <span>Estimated temp</span>
-            <strong>{Math.round(temp).toLocaleString()} K</strong>
-            <small>Surface estimate</small>
-          </div>
-        )}
-        <div className="tooltip-stat-card">
-          <span>Proper motion</span>
-          <strong>{pmTotal.toFixed(1)} mas/yr</strong>
-          <small>Across the sky</small>
+          <span className="tooltip-pill tooltip-pill-dist">{ly} ly</span>
         </div>
       </div>
 
@@ -432,8 +408,32 @@ function StarTooltip({
           </span>
         </div>
         <div className="tooltip-row">
+          <span>Apparent mag</span>
+          <span>m {star.mag.toFixed(2)}</span>
+        </div>
+        <div className="tooltip-row">
+          <span>Absolute mag</span>
+          <span>M {absMag.toFixed(2)}</span>
+        </div>
+        <div className="tooltip-row">
+          <span>Proper motion</span>
+          <span>{pmTotal.toFixed(1)} mas/yr</span>
+        </div>
+        <div className="tooltip-row">
           <span>Color index</span>
-          <span>B-V {star.ci.toFixed(2)}</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span
+              style={{
+                display: 'inline-block',
+                width: 12,
+                height: 12,
+                borderRadius: '50%',
+                background: `hsl(${Math.round(220 - star.ci * 60)},80%,75%)`,
+                border: '1px solid rgba(255,255,255,0.18)',
+              }}
+            />
+            B-V {star.ci.toFixed(2)}
+          </span>
         </div>
         {constellation && (
           <div className="tooltip-row">
@@ -709,6 +709,7 @@ function ControlPanel({
   selectedIauConstellation,
   onSelectIauConstellation,
 }) {
+  const [activeTab, setActiveTab] = useState('explore');
   const timeYears = Math.round(timeOffset);
   const ly = (maxDistPc * 3.26156).toFixed(0);
   const logVal = Math.log10(maxDistPc);
@@ -717,534 +718,472 @@ function ControlPanel({
   const distanceSliderUiValue = distanceSliderReversed
     ? logMax - (logVal - logMin)
     : logVal;
-  const viewModePct = Math.round(viewMorph * 100);
+
+  const tabs = [
+    { id: 'explore', icon: '✦', label: 'Explore' },
+    { id: 'filter',  icon: '⊕', label: 'Filter'  },
+    { id: 'time',    icon: '◷', label: 'Time'    },
+    { id: 'look',    icon: '✺', label: 'Look'    },
+    { id: 'find',    icon: '☰', label: 'Find'    },
+  ];
 
   return (
     <div className="control-panel">
-      <div className="panel-title">
-        Stellar Atlas
-        <button
-          className={`pause-btn ${paused ? 'paused' : ''}`}
-          onClick={() => setPaused(p => !p)}
-          title={paused ? 'Resume animation' : 'Pause animation'}
-        >{paused ? '▶' : '⏸'}</button>
-      </div>
-      <details className="panel-intro-details">
-        <summary className="panel-intro-summary">Quick start</summary>
-        <p className="panel-intro">
-          Move <strong>View Mode</strong>, then click any star in the
-          scene or from <strong>Highlights</strong> to focus it. Drag to orbit,
-          wheel to zoom, and click empty space to clear selection.
-        </p>
-      </details>
-      <div className="panel-status-row">
-        <span>{viewModePct}% Space</span>
-        <span>{Number(ly).toLocaleString()} ly range</span>
-        <span>{visibleStarCount.toLocaleString()} stars visible</span>
+      <div className="tab-bar">
+        {tabs.map(tab => (
+          <button
+            key={tab.id}
+            className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+            onClick={() => setActiveTab(tab.id)}
+            title={tab.label}
+          >
+            <span className="tab-icon">{tab.icon}</span>
+            <span className="tab-label">{tab.label}</span>
+          </button>
+        ))}
       </div>
 
-      <div className="control-group" title="Find a star or constellation by name and jump to it.">
-        <div className="control-label">Search</div>
-        <input
-          className="search-input"
-          type="text"
-          value={searchQuery}
-          placeholder="Type star or constellation…"
-          onChange={(e) => setSearchQuery(e.target.value)}
-        />
-        <ul className="search-results">
-          {searchResults.slice(0, 6).map((result) => (
-            <li key={`${result.type}-${result.id}`}>
+      <div className="tab-content">
+
+        {/* ── Explore ───────────────────────────────────────────── */}
+        {activeTab === 'explore' && (
+          <>
+            <div className="tab-panel-header">
+              <span className="tab-panel-title">Stellar Atlas</span>
               <button
-                className="search-result-btn"
-                onClick={() => onSelectSearchResult(result)}
+                className={`pause-btn ${paused ? 'paused' : ''}`}
+                onClick={() => setPaused(p => !p)}
+                title={paused ? 'Resume animation' : 'Pause animation'}
+              >{paused ? '▶' : '⏸'}</button>
+            </div>
+
+            <div className="status-badge">
+              <span className="status-chip">{visibleStarCount.toLocaleString()} stars</span>
+              <span className="status-chip">{Number(ly).toLocaleString()} ly</span>
+            </div>
+
+            <div className="tab-section">
+              <div className="tab-section-title">Color Mode</div>
+              <div className="color-mode-swatch-row">
+                <button
+                  className={`color-mode-swatch-btn ${colorMode === 'distance' ? 'active' : ''}`}
+                  onClick={() => setColorMode('distance')}
                 >
-                  <span>{result.label}</span>
-                  <small>
-                    {result.type === 'star'
-                      ? 'Star'
-                      : (result.type === 'iau-constellation' ? 'IAU constellation' : 'Constellation')}
-                  </small>
+                  <div className="swatch-gradient swatch-distance" />
+                  <span>Distance</span>
                 </button>
-              </li>
-          ))}
-          {searchQuery.trim().length >= 2 && searchResults.length === 0 && (
-            <li className="notable-empty">No match in current catalog.</li>
-          )}
-        </ul>
-      </div>
-
-      {/* Color mode */}
-      <div className="control-group" title="Switch between distance colors and spectral colors.">
-        <div className="control-label">Color Mode</div>
-        <div className="toggle-row">
-          <button
-            className={`toggle-btn ${colorMode === 'distance' ? 'active' : ''}`}
-            onClick={() => setColorMode('distance')}
-            title="Color stars by distance bands."
-          >Distance</button>
-          <button
-            className={`toggle-btn ${colorMode === 'spectral' ? 'active' : ''}`}
-            onClick={() => setColorMode('spectral')}
-            title="Color stars by stellar class (B-V index)."
-          >Spectral</button>
-        </div>
-        <div className="legend">
-          {colorMode === 'distance' ? (
-            <>
-              <span style={{color:'#FFFFFF'}}>■ Near</span>
-              <span style={{color:'#7dc6ff'}}>■ Close</span>
-              <span style={{color:'#ffd870'}}>■ Mid</span>
-              <span style={{color:'#ff9854'}}>■ Far</span>
-              <span style={{color:'#FF4400'}}>■ Distant</span>
-              <span style={{color:'#CC0000'}}>■ Remote</span>
-            </>
-          ) : (
-            <>
-              <span style={{color:'#7388FF'}}>■ O/B</span>
-              <span style={{color:'#AACCFF'}}>■ A</span>
-              <span style={{color:'#FFF5CC'}}>■ F/G</span>
-              <span style={{color:'#FFD400'}}>■ G</span>
-              <span style={{color:'#FF7700'}}>■ K</span>
-              <span style={{color:'#FF2200'}}>■ M</span>
-            </>
-          )}
-        </div>
-        {colorMode === 'distance' && (
-          <div className="legend-hint">
-            Colors map percentile rank — equal star counts per band
-          </div>
-        )}
-      </div>
-
-      {/* View mode */}
-      <div className="control-group" title="Sphere keeps the celestial sphere view. Space shows true 3D star distances.">
-        <div className="control-label">View Mode: {viewModePct}% Space</div>
-        <input
-          type="range"
-          className="slider"
-          min={0}
-          max={1}
-          step={0.01}
-          value={viewMorph}
-          style={sliderStyle(viewMorph, 0, 1)}
-          title="Morph continuously from celestial sphere to true 3D space."
-          onChange={(e) => setViewMorph(Number(e.target.value))}
-        />
-        <div className="slider-labels view-mode-scale">
-          <span>Sphere</span>
-          <span>Space</span>
-        </div>
-        <div className="control-help">
-          Slide right to reveal true star depth and stronger distance contrast.
-        </div>
-      </div>
-
-      {/* Earth visibility toggle */}
-      <div className="control-group" title="Show only stars typically visible to the naked eye from Earth (mag ≤ 6).">
-        <div className="control-label">Visibility Filter</div>
-        <div className="toggle-row">
-          <button
-            className={`toggle-btn ${visibleFromEarthOnly ? 'active' : ''}`}
-            onClick={() => setVisibleFromEarthOnly(true)}
-            title="Show stars visible to the naked eye."
-          >
-            Visible only
-          </button>
-          <button
-            className={`toggle-btn ${!visibleFromEarthOnly ? 'active' : ''}`}
-            onClick={() => setVisibleFromEarthOnly(false)}
-            title="Show all stars in range."
-          >
-            All stars
-          </button>
-        </div>
-      </div>
-
-      <div className="control-group" title="Show subtle generated star-link overlays.">
-        <div className="control-label">Asterism Overlay</div>
-        <div className="toggle-row">
-          <button
-            className={`toggle-btn ${showConstellations ? 'active' : ''}`}
-            onClick={() => setShowConstellations(true)}
-            title="Show subtle constellation connection lines."
-          >
-            Show
-          </button>
-          <button
-            className={`toggle-btn ${!showConstellations ? 'active' : ''}`}
-            onClick={() => setShowConstellations(false)}
-            title="Hide constellation connection lines."
-          >
-            Hide
-          </button>
-        </div>
-        <div className="control-help">
-          These links are generated visual guides and may differ from official IAU
-          constellation boundaries in star charts.
-        </div>
-      </div>
-
-      <div className="control-group" title="Show only the sky currently above the horizon for your location.">
-        <div className="control-label">Observer Sky</div>
-        <div className="toggle-row">
-          <button
-            className={`toggle-btn ${observerSkyOnly ? 'active' : ''}`}
-            onClick={() => setObserverSkyOnly(true)}
-            title="Use your location and current time to filter visible stars."
-          >
-            Enabled
-          </button>
-          <button
-            className={`toggle-btn ${!observerSkyOnly ? 'active' : ''}`}
-            onClick={() => setObserverSkyOnly(false)}
-            title="Disable observer-based filtering."
-          >
-            Disabled
-          </button>
-        </div>
-        <div className="control-help">{observerLocationLabel}</div>
-      </div>
-
-      <details className="control-group" title="Customize visuals, save and share your preferred look.">
-        <summary className="control-label">Appearance</summary>
-        <div className="toggle-row">
-          {Object.values(THEME_PRESETS).map((preset) => (
-            <button
-              key={preset.id}
-              className={`toggle-btn ${appearance.themePreset === preset.id ? 'active' : ''}`}
-              onClick={() => onSelectThemePreset(preset.id)}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-        <label className="mini-control">
-          <span>Background</span>
-          <input
-            type="color"
-            value={appearance.backgroundColor}
-            onChange={(e) => onSetAppearanceValue('backgroundColor', e.target.value)}
-          />
-        </label>
-        <label className="mini-control">
-          <span>Star brightness</span>
-          <input
-            type="range"
-            min={0.55}
-            max={1.8}
-            step={0.01}
-            value={appearance.starIntensity}
-            onChange={(e) => onSetAppearanceValue('starIntensity', Number(e.target.value))}
-          />
-        </label>
-        <label className="mini-control">
-          <span>Shimmer</span>
-          <input
-            type="range"
-            min={0}
-            max={1.5}
-            step={0.01}
-            value={appearance.shimmerIntensity}
-            onChange={(e) => onSetAppearanceValue('shimmerIntensity', Number(e.target.value))}
-          />
-        </label>
-        <label className="mini-control">
-          <span>Constellation style</span>
-          <input
-            type="range"
-            min={0.6}
-            max={1.6}
-            step={0.01}
-            value={appearance.constellationOpacity}
-            onChange={(e) => onSetAppearanceValue('constellationOpacity', Number(e.target.value))}
-          />
-        </label>
-        <label className="mini-control">
-          <span>Sun size</span>
-          <input
-            type="range"
-            min={0.4}
-            max={1.2}
-            step={0.01}
-            value={appearance.sunScale}
-            onChange={(e) => onSetAppearanceValue('sunScale', Number(e.target.value))}
-          />
-        </label>
-        <label className="mini-control">
-          <span>Sun glow</span>
-          <input
-            type="range"
-            min={0}
-            max={1.6}
-            step={0.01}
-            value={appearance.sunOpacity}
-            onChange={(e) => onSetAppearanceValue('sunOpacity', Number(e.target.value))}
-          />
-        </label>
-      </details>
-
-      {colorMode === 'spectral' && (
-        <div className="control-group" title="Filter stars by estimated temperature range.">
-          <div className="control-label">Temperature Filter</div>
-          <div className="toggle-row">
-            <button
-              className={`toggle-btn ${temperatureFilterEnabled ? 'active' : ''}`}
-              onClick={() => setTemperatureFilterEnabled(true)}
-            >
-              Enabled
-            </button>
-            <button
-              className={`toggle-btn ${!temperatureFilterEnabled ? 'active' : ''}`}
-              onClick={() => setTemperatureFilterEnabled(false)}
-            >
-              Disabled
-            </button>
-          </div>
-          {temperatureFilterEnabled && (
-            <>
-              <label className="mini-control">
-                <span>Min</span>
-                <input
-                  type="range"
-                  min={temperatureRange.min}
-                  max={temperatureRange.max}
-                  step={100}
-                  value={temperatureMinK}
-                  onChange={(e) => setTemperatureMinK(
-                    Math.max(
-                      temperatureRange.min,
-                      Math.min(Number(e.target.value), temperatureMaxK - 100)
-                    )
-                  )}
-                />
-              </label>
-              <label className="mini-control">
-                <span>Max</span>
-                <input
-                  type="range"
-                  min={temperatureRange.min}
-                  max={temperatureRange.max}
-                  step={100}
-                  value={temperatureMaxK}
-                  onChange={(e) => setTemperatureMaxK(
-                    Math.min(
-                      temperatureRange.max,
-                      Math.max(Number(e.target.value), temperatureMinK + 100)
-                    )
-                  )}
-                />
-              </label>
-              <div className="control-help">
-                {Math.round(temperatureMinK).toLocaleString()} K – {Math.round(temperatureMaxK).toLocaleString()} K
+                <button
+                  className={`color-mode-swatch-btn ${colorMode === 'spectral' ? 'active' : ''}`}
+                  onClick={() => setColorMode('spectral')}
+                >
+                  <div className="swatch-gradient swatch-spectral" />
+                  <span>Spectral</span>
+                </button>
               </div>
-            </>
-          )}
-        </div>
-      )}
+            </div>
 
-      {/* Time slider */}
-      <div className="control-group" title="Apply proper motion forward/backward in time (J2000 reference).">
-        <div className="control-label">
-          Time: {timeYears >= 0 ? '+' : ''}{timeYears.toLocaleString()} yr
-        </div>
-        <input
-          type="range"
-          className="slider"
-          min={-50000}
-          max={50000}
-          step={100}
-          value={timeOffset}
-          style={sliderStyle(timeOffset, -50000, 50000)}
-          title="Slide to shift star positions using measured proper motion."
-          onChange={e => setTimeOffset(Number(e.target.value))}
-        />
-        <div className="slider-labels">
-          <span>−50k yr</span>
-          <button className="reset-btn" title="Reset timeline to present reference." onClick={() => setTimeOffset(0)}>J2000</button>
-          <span>+50k yr</span>
-        </div>
+            <div className="tab-section">
+              <div className="tab-section-title">View Depth</div>
+              <input
+                type="range"
+                className="slider"
+                min={0} max={1} step={0.01}
+                value={viewMorph}
+                style={sliderStyle(viewMorph, 0, 1)}
+                onChange={(e) => setViewMorph(Number(e.target.value))}
+              />
+              <div className="slider-labels view-mode-scale">
+                <span>Sphere</span>
+                <span>Space</span>
+              </div>
+            </div>
+
+            <div className="tab-section">
+              <div className="tab-section-title">Distance</div>
+              <div className="milestone-grid">
+                {DISTANCE_MILESTONES.map((milestone) => {
+                  const selected =
+                    Math.abs(Math.log10(maxDistPc) - Math.log10(milestone.pc)) < 0.04;
+                  return (
+                    <button
+                      key={milestone.id}
+                      className={`milestone-btn ${selected ? 'active' : ''}`}
+                      onClick={() => setMaxDistPc(Math.min(milestone.pc, dataMaxDistPc))}
+                      title={milestone.hint}
+                    >
+                      <span>{milestone.label}</span>
+                      <small>{milestone.subtitle}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="tab-section">
+              <div className="tab-section-title">Highlights in range</div>
+              <ul className="notable-list">
+                {notableStars.map((star) => (
+                  <li key={`${star.hip}-${star.name}`}>
+                    <button
+                      className={`notable-btn ${selectedStarIndex === star.idx ? 'active' : ''}`}
+                      onClick={() => onSelectHighlightedStar(star)}
+                    >
+                      <span>{star.name}</span>
+                      <span>{(star.dist * 3.26156).toFixed(0)} ly</span>
+                    </button>
+                  </li>
+                ))}
+                {notableStars.length === 0 && (
+                  <li className="notable-empty">Expand distance to discover famous stars.</li>
+                )}
+              </ul>
+            </div>
+          </>
+        )}
+
+        {/* ── Filter ────────────────────────────────────────────── */}
+        {activeTab === 'filter' && (
+          <>
+            <div className="tab-section">
+              <div className="tab-section-title">Stars shown</div>
+              <div className="toggle-row">
+                <button
+                  className={`toggle-btn ${visibleFromEarthOnly ? 'active' : ''}`}
+                  onClick={() => setVisibleFromEarthOnly(true)}
+                >Naked-eye</button>
+                <button
+                  className={`toggle-btn ${!visibleFromEarthOnly ? 'active' : ''}`}
+                  onClick={() => setVisibleFromEarthOnly(false)}
+                >All</button>
+              </div>
+            </div>
+
+            <div className="tab-section">
+              <div className="tab-section-title">Observer sky</div>
+              <div className="toggle-row">
+                <button
+                  className={`toggle-btn ${observerSkyOnly ? 'active' : ''}`}
+                  onClick={() => setObserverSkyOnly(true)}
+                >Above horizon</button>
+                <button
+                  className={`toggle-btn ${!observerSkyOnly ? 'active' : ''}`}
+                  onClick={() => setObserverSkyOnly(false)}
+                >Full sky</button>
+              </div>
+              <div className="control-help">{observerLocationLabel}</div>
+            </div>
+
+            <div className="tab-section">
+              <div className="tab-section-title">
+                Max distance · {Number(ly).toLocaleString()} ly
+              </div>
+              <input
+                type="range"
+                className="slider"
+                min={logMin} max={logMax} step={0.01}
+                value={distanceSliderUiValue}
+                style={sliderStyle(distanceSliderUiValue, logMin, logMax)}
+                onChange={(e) => {
+                  const uiValue = Number(e.target.value);
+                  const actual = distanceSliderReversed
+                    ? logMax - (uiValue - logMin)
+                    : uiValue;
+                  setMaxDistPc(Math.pow(10, actual));
+                }}
+              />
+              <div className="slider-labels">
+                <span>{distanceSliderReversed ? '100k pc' : '3.3 ly'}</span>
+                <button className="reset-btn" onClick={() => setMaxDistPc(dataMaxDistPc)}>All</button>
+                <span>{distanceSliderReversed ? '3.3 ly' : '100k pc'}</span>
+              </div>
+              <div className="slider-labels">
+                <button
+                  className="reset-btn"
+                  onClick={() => setDistanceSliderReversed((prev) => !prev)}
+                  title="Reverse slider direction."
+                >
+                  {distanceSliderReversed ? 'Direction: Far → Near' : 'Direction: Near → Far'}
+                </button>
+              </div>
+            </div>
+
+            {colorMode === 'spectral' && (
+              <div className="tab-section">
+                <div className="tab-section-title">Temperature filter</div>
+                <div className="toggle-row">
+                  <button
+                    className={`toggle-btn ${temperatureFilterEnabled ? 'active' : ''}`}
+                    onClick={() => setTemperatureFilterEnabled(true)}
+                  >On</button>
+                  <button
+                    className={`toggle-btn ${!temperatureFilterEnabled ? 'active' : ''}`}
+                    onClick={() => setTemperatureFilterEnabled(false)}
+                  >Off</button>
+                </div>
+                {temperatureFilterEnabled && (
+                  <>
+                    <label className="mini-control">
+                      <span>Min</span>
+                      <input
+                        type="range"
+                        min={temperatureRange.min} max={temperatureRange.max} step={100}
+                        value={temperatureMinK}
+                        onChange={(e) => setTemperatureMinK(
+                          Math.max(temperatureRange.min, Math.min(Number(e.target.value), temperatureMaxK - 100))
+                        )}
+                      />
+                    </label>
+                    <label className="mini-control">
+                      <span>Max</span>
+                      <input
+                        type="range"
+                        min={temperatureRange.min} max={temperatureRange.max} step={100}
+                        value={temperatureMaxK}
+                        onChange={(e) => setTemperatureMaxK(
+                          Math.min(temperatureRange.max, Math.max(Number(e.target.value), temperatureMinK + 100))
+                        )}
+                      />
+                    </label>
+                    <div className="control-help">
+                      {Math.round(temperatureMinK).toLocaleString()} K – {Math.round(temperatureMaxK).toLocaleString()} K
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* ── Time ──────────────────────────────────────────────── */}
+        {activeTab === 'time' && (
+          <>
+            <div className="tab-panel-header">
+              <span className="tab-panel-title">Time travel</span>
+            </div>
+            <div className="tab-section">
+              <div className="tab-section-title">
+                {timeYears >= 0 ? '+' : ''}{timeYears.toLocaleString()} yr from J2000
+              </div>
+              <input
+                type="range"
+                className="slider"
+                min={-50000} max={50000} step={100}
+                value={timeOffset}
+                style={sliderStyle(timeOffset, -50000, 50000)}
+                onChange={e => setTimeOffset(Number(e.target.value))}
+              />
+              <div className="slider-labels">
+                <span>−50k yr</span>
+                <button className="reset-btn" onClick={() => setTimeOffset(0)}>J2000</button>
+                <span>+50k yr</span>
+              </div>
+              <div className="control-help">
+                Shifts star positions using measured proper motion data.
+              </div>
+            </div>
+            <div className="tab-section">
+              <div className="tab-section-title">Animation</div>
+              <button
+                className={`toggle-btn ${!paused ? 'active' : ''}`}
+                style={{ width: '100%' }}
+                onClick={() => setPaused(p => !p)}
+              >
+                {paused ? '▶  Resume shimmer' : '⏸  Pause shimmer'}
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* ── Look ──────────────────────────────────────────────── */}
+        {activeTab === 'look' && (
+          <>
+            <div className="tab-section">
+              <div className="tab-section-title">Asterism overlay</div>
+              <div className="toggle-row">
+                <button
+                  className={`toggle-btn ${showConstellations ? 'active' : ''}`}
+                  onClick={() => setShowConstellations(true)}
+                >Show</button>
+                <button
+                  className={`toggle-btn ${!showConstellations ? 'active' : ''}`}
+                  onClick={() => setShowConstellations(false)}
+                >Hide</button>
+              </div>
+              <div className="control-help">
+                Generated visual guides — not official IAU boundaries.
+              </div>
+            </div>
+            <div className="tab-section">
+              <div className="tab-section-title">Theme</div>
+              <div className="toggle-row">
+                {Object.values(THEME_PRESETS).map((preset) => (
+                  <button
+                    key={preset.id}
+                    className={`toggle-btn ${appearance.themePreset === preset.id ? 'active' : ''}`}
+                    onClick={() => onSelectThemePreset(preset.id)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="tab-section">
+              <label className="mini-control">
+                <span>Background</span>
+                <input type="color" value={appearance.backgroundColor}
+                  onChange={(e) => onSetAppearanceValue('backgroundColor', e.target.value)} />
+              </label>
+              <label className="mini-control">
+                <span>Brightness</span>
+                <input type="range" min={0.55} max={1.8} step={0.01}
+                  value={appearance.starIntensity}
+                  onChange={(e) => onSetAppearanceValue('starIntensity', Number(e.target.value))} />
+              </label>
+              <label className="mini-control">
+                <span>Shimmer</span>
+                <input type="range" min={0} max={1.5} step={0.01}
+                  value={appearance.shimmerIntensity}
+                  onChange={(e) => onSetAppearanceValue('shimmerIntensity', Number(e.target.value))} />
+              </label>
+              <label className="mini-control">
+                <span>Lines</span>
+                <input type="range" min={0.6} max={1.6} step={0.01}
+                  value={appearance.constellationOpacity}
+                  onChange={(e) => onSetAppearanceValue('constellationOpacity', Number(e.target.value))} />
+              </label>
+              <label className="mini-control">
+                <span>Sun size</span>
+                <input type="range" min={0.4} max={1.2} step={0.01}
+                  value={appearance.sunScale}
+                  onChange={(e) => onSetAppearanceValue('sunScale', Number(e.target.value))} />
+              </label>
+              <label className="mini-control">
+                <span>Sun glow</span>
+                <input type="range" min={0} max={1.6} step={0.01}
+                  value={appearance.sunOpacity}
+                  onChange={(e) => onSetAppearanceValue('sunOpacity', Number(e.target.value))} />
+              </label>
+            </div>
+          </>
+        )}
+
+        {/* ── Find ──────────────────────────────────────────────── */}
+        {activeTab === 'find' && (
+          <>
+            <div className="tab-section">
+              <div className="tab-section-title">Search</div>
+              <input
+                className="search-input"
+                type="text"
+                value={searchQuery}
+                placeholder="Star or constellation…"
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              <ul className="search-results">
+                {searchResults.slice(0, 6).map((result) => (
+                  <li key={`${result.type}-${result.id}`}>
+                    <button
+                      className="search-result-btn"
+                      onClick={() => onSelectSearchResult(result)}
+                    >
+                      <span>{result.label}</span>
+                      <small>
+                        {result.type === 'star' ? 'Star'
+                          : result.type === 'iau-constellation' ? 'IAU' : 'Constellation'}
+                      </small>
+                    </button>
+                  </li>
+                ))}
+                {searchQuery.trim().length >= 2 && searchResults.length === 0 && (
+                  <li className="notable-empty">No match in catalog.</li>
+                )}
+              </ul>
+            </div>
+
+            <details className="control-group">
+              <summary className="control-label">IAU Constellations (88)</summary>
+              <div className="control-help">{IAU_CONSTELLATION_FACTS.note}</div>
+              <input
+                className="search-input"
+                type="text"
+                value={iauQuery}
+                placeholder="Search official constellation…"
+                onChange={(e) => setIauQuery(e.target.value)}
+              />
+              <div className="mini-control">
+                <span>Hemisphere</span>
+                <select className="mini-select" value={iauHemisphere}
+                  onChange={(e) => setIauHemisphere(e.target.value)}>
+                  <option value="all">All</option>
+                  <option value="north">Northern</option>
+                  <option value="south">Southern</option>
+                  <option value="equatorial">Equatorial</option>
+                </select>
+              </div>
+              <div className="mini-control">
+                <span>Family</span>
+                <select className="mini-select" value={iauFamily}
+                  onChange={(e) => setIauFamily(e.target.value)}>
+                  <option value="all">All families</option>
+                  {IAU_FAMILIES.map((family) => (
+                    <option key={family} value={family}>{family}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="toggle-row">
+                <button className={`toggle-btn ${iauOnlyZodiac ? 'active' : ''}`}
+                  onClick={() => setIauOnlyZodiac(true)}>Zodiac only</button>
+                <button className={`toggle-btn ${!iauOnlyZodiac ? 'active' : ''}`}
+                  onClick={() => setIauOnlyZodiac(false)}>All</button>
+              </div>
+              <ul className="search-results iau-result-list">
+                {iauResults.slice(0, 9).map((entry) => (
+                  <li key={entry.id}>
+                    <button
+                      className={`search-result-btn ${
+                        selectedIauConstellation?.id === entry.id ? 'active' : ''
+                      }`}
+                      onClick={() => onSelectIauConstellation(entry)}
+                    >
+                      <span>{entry.name}</span>
+                      <small>{entry.abbr} · {entry.family}</small>
+                    </button>
+                  </li>
+                ))}
+                {iauResults.length === 0 && (
+                  <li className="notable-empty">No constellation matches filters.</li>
+                )}
+              </ul>
+            </details>
+
+            <details className="control-group">
+              <summary className="control-label">Observation log</summary>
+              <div className="status-badge" style={{ marginTop: 6 }}>
+                <span className="status-chip">{favoritesCount} saved</span>
+                <span className="status-chip">{observationSummary.entries} visits</span>
+                <span className="status-chip">{observationSummary.streakDays}d streak</span>
+              </div>
+              <ul className="search-results">
+                {favoriteItems.slice(0, 5).map((result) => (
+                  <li key={`favorite-${result.type}-${result.id}`}>
+                    <button
+                      className="search-result-btn"
+                      onClick={() => onSelectSearchResult(result)}
+                    >
+                      <span>{result.label}</span>
+                      <small>Saved {result.type}</small>
+                    </button>
+                  </li>
+                ))}
+                {favoriteItems.length === 0 && (
+                  <li className="notable-empty">No saved targets yet.</li>
+                )}
+              </ul>
+            </details>
+          </>
+        )}
+
       </div>
-
-      {/* Distance filter slider */}
-      <div className="control-group" title="Only stars within this radius are interactive and visible.">
-        <div className="control-label">
-          Max Distance: {Number(ly).toLocaleString()} ly
-        </div>
-        <input
-          type="range"
-          className="slider"
-          min={logMin}
-          max={logMax}
-          step={0.01}
-          value={distanceSliderUiValue}
-          style={sliderStyle(distanceSliderUiValue, logMin, logMax)}
-          title="Logarithmic distance filter from 1 pc to 100,000 pc."
-          onChange={(e) => {
-            const uiValue = Number(e.target.value);
-            const actual = distanceSliderReversed
-              ? logMax - (uiValue - logMin)
-              : uiValue;
-            setMaxDistPc(Math.pow(10, actual));
-          }}
-        />
-        <div className="slider-labels">
-          <span>{distanceSliderReversed ? '100k pc' : '3.3 ly (1 pc)'}</span>
-          <button className="reset-btn" title="Show the full catalog range." onClick={() => setMaxDistPc(dataMaxDistPc)}>All</button>
-          <span>{distanceSliderReversed ? '3.3 ly (1 pc)' : '100k pc'}</span>
-        </div>
-        <div className="slider-labels">
-          <button
-            className="reset-btn"
-            onClick={() => setDistanceSliderReversed((prev) => !prev)}
-            title="Reverse slider direction."
-          >
-            {distanceSliderReversed ? 'Direction: Far → Near' : 'Direction: Near → Far'}
-          </button>
-        </div>
-
-        <div className="milestone-grid">
-          {DISTANCE_MILESTONES.map((milestone) => {
-            const selected =
-              Math.abs(Math.log10(maxDistPc) - Math.log10(milestone.pc)) < 0.04;
-            return (
-              <button
-                key={milestone.id}
-                className={`milestone-btn ${selected ? 'active' : ''}`}
-                onClick={() => setMaxDistPc(Math.min(milestone.pc, dataMaxDistPc))}
-                title={milestone.hint}
-              >
-                <span>{milestone.label}</span>
-                <small>{milestone.subtitle}</small>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="control-group" title="Popular stars currently inside the selected distance radius.">
-        <div className="control-label">Highlights in range</div>
-        <div className="control-help">
-          Pick any star name to focus it and show the Sun connector.
-        </div>
-        <ul className="notable-list">
-          {notableStars.map((star) => (
-            <li key={`${star.hip}-${star.name}`}>
-              <button
-                className={`notable-btn ${selectedStarIndex === star.idx ? 'active' : ''}`}
-                onClick={() => onSelectHighlightedStar(star)}
-                title={`Highlight ${star.name} and draw a connector from the Sun.`}
-              >
-                <span>{star.name}</span>
-                <span>{(star.dist * 3.26156).toFixed(0)} ly</span>
-              </button>
-            </li>
-          ))}
-          {notableStars.length === 0 && (
-            <li className="notable-empty">Move distance slider higher to discover famous stars.</li>
-          )}
-        </ul>
-      </div>
-
-      <details className="control-group" title="Track your discoveries and progress.">
-        <summary className="control-label">Observation log</summary>
-        <div className="panel-status-row">
-          <span>{favoritesCount} favorites</span>
-          <span>{observationSummary.entries} visits</span>
-          <span>{observationSummary.streakDays} day streak</span>
-        </div>
-        <ul className="search-results">
-          {favoriteItems.slice(0, 5).map((result) => (
-            <li key={`favorite-${result.type}-${result.id}`}>
-              <button
-                className="search-result-btn"
-                onClick={() => onSelectSearchResult(result)}
-              >
-                <span>{result.label}</span>
-                <small>Saved {result.type}</small>
-              </button>
-            </li>
-          ))}
-          {favoriteItems.length === 0 && (
-            <li className="notable-empty">No saved targets yet.</li>
-          )}
-        </ul>
-        <div className="control-help">
-          Save stars or constellations from tooltip. Streak counts unique days with at least one visit.
-        </div>
-      </details>
-
-      <details className="control-group" title="Browse all 88 officially recognized IAU constellations.">
-        <summary className="control-label">IAU Constellations (88)</summary>
-        <div className="control-help">
-          {IAU_CONSTELLATION_FACTS.note}
-        </div>
-        <input
-          className="search-input"
-          type="text"
-          value={iauQuery}
-          placeholder="Search official constellation…"
-          onChange={(e) => setIauQuery(e.target.value)}
-        />
-        <div className="mini-control">
-          <span>Hemisphere</span>
-          <select
-            className="mini-select"
-            value={iauHemisphere}
-            onChange={(e) => setIauHemisphere(e.target.value)}
-          >
-            <option value="all">All</option>
-            <option value="north">Northern</option>
-            <option value="south">Southern</option>
-            <option value="equatorial">Equatorial</option>
-          </select>
-        </div>
-        <div className="mini-control">
-          <span>Family</span>
-          <select
-            className="mini-select"
-            value={iauFamily}
-            onChange={(e) => setIauFamily(e.target.value)}
-          >
-            <option value="all">All families</option>
-            {IAU_FAMILIES.map((family) => (
-              <option key={family} value={family}>{family}</option>
-            ))}
-          </select>
-        </div>
-        <div className="toggle-row">
-          <button
-            className={`toggle-btn ${iauOnlyZodiac ? 'active' : ''}`}
-            onClick={() => setIauOnlyZodiac(true)}
-          >
-            Zodiac only
-          </button>
-          <button
-            className={`toggle-btn ${!iauOnlyZodiac ? 'active' : ''}`}
-            onClick={() => setIauOnlyZodiac(false)}
-          >
-            All constellations
-          </button>
-        </div>
-        <ul className="search-results iau-result-list">
-          {iauResults.slice(0, 9).map((entry) => (
-            <li key={entry.id}>
-              <button
-                className={`search-result-btn ${
-                  selectedIauConstellation?.id === entry.id ? 'active' : ''
-                }`}
-                onClick={() => onSelectIauConstellation(entry)}
-              >
-                <span>{entry.name}</span>
-                <small>{entry.abbr} · {entry.family}</small>
-              </button>
-            </li>
-          ))}
-          {iauResults.length === 0 && (
-            <li className="notable-empty">No constellation matches current filters.</li>
-          )}
-        </ul>
-      </details>
     </div>
   );
 }

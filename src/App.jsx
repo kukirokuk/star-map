@@ -122,6 +122,39 @@ const PRIORITY_STAR_NAMES = [
   'proxima',
 ];
 
+const THEME_PRESETS = {
+  classic: {
+    id: 'classic',
+    label: 'Classic night',
+    backgroundColor: '#000008',
+    shimmerIntensity: 1,
+    starIntensity: 1,
+    constellationOpacity: 1,
+    sunScale: 1,
+    sunOpacity: 1,
+  },
+  cinematic: {
+    id: 'cinematic',
+    label: 'Cinematic glow',
+    backgroundColor: '#040614',
+    shimmerIntensity: 0.9,
+    starIntensity: 1.2,
+    constellationOpacity: 1.25,
+    sunScale: 1.08,
+    sunOpacity: 1.05,
+  },
+  deep: {
+    id: 'deep',
+    label: 'Deep space',
+    backgroundColor: '#01030b',
+    shimmerIntensity: 1.1,
+    starIntensity: 1.35,
+    constellationOpacity: 0.9,
+    sunScale: 0.95,
+    sunOpacity: 0.92,
+  },
+};
+
 const MAS_TO_RAD = 4.84813681e-9;
 
 function getJulianDate(date) {
@@ -226,6 +259,11 @@ function visibilityHint(mag) {
   return 'Binocular/telescope target';
 }
 
+function clamp01(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
 // ─── Tooltip ─────────────────────────────────────────────────────────────────
 function StarTooltip({
   star,
@@ -233,6 +271,10 @@ function StarTooltip({
   constellation,
   onHighlightConstellation,
   onClearFocus,
+  isFavorite,
+  onToggleFavorite,
+  onOpenWiki,
+  onShareTarget,
 }) {
   if (!star) return null;
   const tooltipName = star.name?.trim() || 'Unnamed star';
@@ -246,7 +288,10 @@ function StarTooltip({
   const earthTechYears = travelYearsAtSpeed(distanceLy, 17);
   const parkerYears = travelYearsAtSpeed(distanceLy, 176);
   const lightSpeedYears = distanceLy;
-  const scaleRatio = Math.max(0.2, Math.min(3.6, Math.pow(approxRadiusRsun ?? 1, 0.35)));
+  const scaleRatio = Math.max(0.24, Math.min(2.15, Math.pow(approxRadiusRsun ?? 1, 0.28)));
+  const brightnessMeter = clamp01((8 - star.mag) / 10);
+  const temperatureMeter = clamp01(((temp ?? 5500) - 2500) / 9500);
+  const distanceMeter = clamp01(Math.log10(star.dist + 1) / 5);
 
   return (
     <div
@@ -258,6 +303,11 @@ function StarTooltip({
           <div className="tooltip-name">{tooltipName}</div>
           <div className="tooltip-header-actions">
             {star.hip > 0 && <div className="tooltip-id">HIP {star.hip}</div>}
+            {onToggleFavorite && (
+              <button className="tooltip-action-btn" onClick={() => onToggleFavorite(star)}>
+                {isFavorite ? '★ Saved' : '☆ Save'}
+              </button>
+            )}
             {onClearFocus && (
               <button className="tooltip-action-btn" onClick={onClearFocus}>
                 Clear
@@ -298,6 +348,27 @@ function StarTooltip({
         </div>
       </div>
 
+      <div className="tooltip-meters">
+        <div className="tooltip-meter">
+          <span>Brightness</span>
+          <div className="tooltip-meter-track">
+            <div className="tooltip-meter-fill" style={{ width: `${brightnessMeter * 100}%` }} />
+          </div>
+        </div>
+        <div className="tooltip-meter">
+          <span>Temperature</span>
+          <div className="tooltip-meter-track">
+            <div className="tooltip-meter-fill" style={{ width: `${temperatureMeter * 100}%` }} />
+          </div>
+        </div>
+        <div className="tooltip-meter">
+          <span>Distance</span>
+          <div className="tooltip-meter-track">
+            <div className="tooltip-meter-fill" style={{ width: `${distanceMeter * 100}%` }} />
+          </div>
+        </div>
+      </div>
+
       <div className="tooltip-section-title">Travel estimate</div>
       <div className="tooltip-row">
         <span>At light speed</span>
@@ -307,13 +378,13 @@ function StarTooltip({
       </div>
       {parkerYears && (
         <div className="tooltip-row">
-          <span>At fastest probe speed</span>
+          <span>At fastest probe</span>
           <span>{Math.round(parkerYears).toLocaleString()} years</span>
         </div>
       )}
       {earthTechYears && (
         <div className="tooltip-row">
-          <span>At typical Earth craft speed</span>
+          <span>At Earth craft speed</span>
           <span>{Math.round(earthTechYears).toLocaleString()} years</span>
         </div>
       )}
@@ -353,19 +424,40 @@ function StarTooltip({
             Radius estimate vs Sun: {approxRadiusRsun.toFixed(2)}x
           </div>
           <div className="size-compare-orbs">
-            <div className="size-orb sun">Sun</div>
-            <div
-              className="size-orb star"
-              style={{
-                transform: `scale(${scaleRatio})`,
-                background: accentColor || '#ffd27a',
-              }}
-            >
-              Star
+            <div className="size-compare-item">
+              <div className="size-orb sun" />
+              <small>Sun</small>
+            </div>
+            <div className="size-compare-item">
+              <div
+                className="size-orb star"
+                style={{
+                  transform: `scale(${scaleRatio})`,
+                  background: accentColor || '#ffd27a',
+                }}
+              />
+              <small>This star</small>
             </div>
           </div>
         </div>
       )}
+      <div className="tooltip-actions-row">
+        {onOpenWiki && (
+          <button className="tooltip-action-btn" onClick={() => onOpenWiki(tooltipName)}>
+            Wiki
+          </button>
+        )}
+        {onShareTarget && (
+          <button className="tooltip-action-btn" onClick={() => onShareTarget({
+            kind: 'star',
+            id: star.idx,
+            label: tooltipName,
+          })}
+          >
+            Share view
+          </button>
+        )}
+      </div>
       <div className="tooltip-footnote">
         Tip: click this star to lock the Sun connector while you explore.
       </div>
@@ -377,6 +469,10 @@ function ConstellationTooltip({
   constellation,
   starsInConstellation,
   onClearFocus,
+  isFavorite,
+  onToggleFavorite,
+  onShareTarget,
+  onOpenWiki,
 }) {
   if (!constellation) return null;
   const distancesLy = starsInConstellation.map((star) => star.dist * 3.26156);
@@ -390,6 +486,11 @@ function ConstellationTooltip({
           <div className="tooltip-name">{constellation.label}</div>
           <div className="tooltip-header-actions">
             <div className="tooltip-id">Selected constellation</div>
+            {onToggleFavorite && (
+              <button className="tooltip-action-btn" onClick={() => onToggleFavorite(constellation)}>
+                {isFavorite ? '★ Saved' : '☆ Save'}
+              </button>
+            )}
             {onClearFocus && (
               <button className="tooltip-action-btn" onClick={onClearFocus}>
                 Clear
@@ -415,6 +516,23 @@ function ConstellationTooltip({
       <div className="tooltip-row">
         <span>Tip</span>
         <span>Click any highlighted star to inspect it individually.</span>
+      </div>
+      <div className="tooltip-actions-row">
+        {onOpenWiki && (
+          <button className="tooltip-action-btn" onClick={() => onOpenWiki(constellation.label)}>
+            Wiki
+          </button>
+        )}
+        {onShareTarget && (
+          <button className="tooltip-action-btn" onClick={() => onShareTarget({
+            kind: 'constellation',
+            id: constellation.id,
+            label: constellation.label,
+          })}
+          >
+            Share view
+          </button>
+        )}
       </div>
     </div>
   );
@@ -443,6 +561,16 @@ function ControlPanel({
   selectedStarIndex,
   onSelectHighlightedStar,
   paused, setPaused,
+  searchQuery,
+  setSearchQuery,
+  searchResults,
+  onSelectSearchResult,
+  appearance,
+  onSelectThemePreset,
+  onSetAppearanceValue,
+  favoritesCount,
+  favoriteItems,
+  observationSummary,
 }) {
   const timeYears = Math.round(timeOffset);
   const ly = (maxDistPc * 3.26156).toFixed(0);
@@ -463,12 +591,40 @@ function ControlPanel({
       </div>
       <div className="panel-intro">
         Quick start: move <strong>View Mode</strong>, then click any star in the
-        scene or from <strong>Highlights</strong> to focus it.
+        scene or from <strong>Highlights</strong> to focus it. Drag to orbit, wheel
+        to zoom, and click empty space to clear selection.
       </div>
       <div className="panel-status-row">
         <span>{viewModePct}% Space</span>
         <span>{Number(ly).toLocaleString()} ly range</span>
         <span>{visibleStarCount.toLocaleString()} stars visible</span>
+      </div>
+
+      <div className="control-group" title="Find a star or constellation by name and jump to it.">
+        <div className="control-label">Search</div>
+        <input
+          className="search-input"
+          type="text"
+          value={searchQuery}
+          placeholder="Type star or constellation…"
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
+        <ul className="search-results">
+          {searchResults.slice(0, 6).map((result) => (
+            <li key={`${result.type}-${result.id}`}>
+              <button
+                className="search-result-btn"
+                onClick={() => onSelectSearchResult(result)}
+              >
+                <span>{result.label}</span>
+                <small>{result.type === 'star' ? 'Star' : 'Constellation'}</small>
+              </button>
+            </li>
+          ))}
+          {searchQuery.trim().length >= 2 && searchResults.length === 0 && (
+            <li className="notable-empty">No match in current catalog.</li>
+          )}
+        </ul>
       </div>
 
       {/* Color mode */}
@@ -602,6 +758,84 @@ function ControlPanel({
         <div className="control-help">{observerLocationLabel}</div>
       </div>
 
+      <div className="control-group" title="Customize visuals, save and share your preferred look.">
+        <div className="control-label">Appearance</div>
+        <div className="toggle-row">
+          {Object.values(THEME_PRESETS).map((preset) => (
+            <button
+              key={preset.id}
+              className={`toggle-btn ${appearance.themePreset === preset.id ? 'active' : ''}`}
+              onClick={() => onSelectThemePreset(preset.id)}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+        <label className="mini-control">
+          <span>Background</span>
+          <input
+            type="color"
+            value={appearance.backgroundColor}
+            onChange={(e) => onSetAppearanceValue('backgroundColor', e.target.value)}
+          />
+        </label>
+        <label className="mini-control">
+          <span>Star brightness</span>
+          <input
+            type="range"
+            min={0.7}
+            max={1.8}
+            step={0.01}
+            value={appearance.starIntensity}
+            onChange={(e) => onSetAppearanceValue('starIntensity', Number(e.target.value))}
+          />
+        </label>
+        <label className="mini-control">
+          <span>Shimmer</span>
+          <input
+            type="range"
+            min={0.65}
+            max={1.5}
+            step={0.01}
+            value={appearance.shimmerIntensity}
+            onChange={(e) => onSetAppearanceValue('shimmerIntensity', Number(e.target.value))}
+          />
+        </label>
+        <label className="mini-control">
+          <span>Constellation style</span>
+          <input
+            type="range"
+            min={0.6}
+            max={1.6}
+            step={0.01}
+            value={appearance.constellationOpacity}
+            onChange={(e) => onSetAppearanceValue('constellationOpacity', Number(e.target.value))}
+          />
+        </label>
+        <label className="mini-control">
+          <span>Sun size</span>
+          <input
+            type="range"
+            min={0.82}
+            max={1.2}
+            step={0.01}
+            value={appearance.sunScale}
+            onChange={(e) => onSetAppearanceValue('sunScale', Number(e.target.value))}
+          />
+        </label>
+        <label className="mini-control">
+          <span>Sun glow</span>
+          <input
+            type="range"
+            min={0.7}
+            max={1.2}
+            step={0.01}
+            value={appearance.sunOpacity}
+            onChange={(e) => onSetAppearanceValue('sunOpacity', Number(e.target.value))}
+          />
+        </label>
+      </div>
+
       {/* Time slider */}
       <div className="control-group" title="Apply proper motion forward/backward in time (J2000 reference).">
         <div className="control-label">
@@ -688,6 +922,34 @@ function ControlPanel({
             <li className="notable-empty">Move distance slider higher to discover famous stars.</li>
           )}
         </ul>
+      </div>
+
+      <div className="control-group" title="Track your discoveries and progress.">
+        <div className="control-label">Observation log</div>
+        <div className="panel-status-row">
+          <span>{favoritesCount} favorites</span>
+          <span>{observationSummary.entries} visits</span>
+          <span>{observationSummary.streakDays} day streak</span>
+        </div>
+        <ul className="search-results">
+          {favoriteItems.slice(0, 5).map((result) => (
+            <li key={`favorite-${result.type}-${result.id}`}>
+              <button
+                className="search-result-btn"
+                onClick={() => onSelectSearchResult(result)}
+              >
+                <span>{result.label}</span>
+                <small>Saved {result.type}</small>
+              </button>
+            </li>
+          ))}
+          {favoriteItems.length === 0 && (
+            <li className="notable-empty">No saved targets yet.</li>
+          )}
+        </ul>
+        <div className="control-help">
+          Save stars or constellations from tooltip. Streak counts unique days with at least one visit.
+        </div>
       </div>
     </div>
   );
@@ -792,7 +1054,7 @@ const sunCoreFragmentShader = /* glsl */ `
 
 const SUN_UP = new THREE.Vector3(0, 1, 0);
 
-function BurningSun({ paused }) {
+function BurningSun({ paused, sunScale = 1, sunOpacity = 1 }) {
   const coreMeshRef = useRef();
   const coreMaterialRef = useRef();
   const flameRefs = useRef([]);
@@ -849,8 +1111,8 @@ function BurningSun({ paused }) {
   });
 
   return (
-    <group>
-      <pointLight intensity={1.65} distance={3600} color="#ffbf4f" />
+    <group scale={sunScale}>
+      <pointLight intensity={1.45 + 0.35 * sunOpacity} distance={3600} color="#ffbf4f" />
       <mesh ref={coreMeshRef}>
         <sphereGeometry args={[8.35, 56, 56]} />
         <shaderMaterial
@@ -860,6 +1122,8 @@ function BurningSun({ paused }) {
           uniforms={{
             uTime: { value: 0 },
           }}
+          transparent
+          opacity={0.88 + 0.12 * sunOpacity}
           toneMapped={false}
         />
       </mesh>
@@ -874,7 +1138,7 @@ function BurningSun({ paused }) {
           <meshBasicMaterial
             color="#ffbe61"
             transparent
-            opacity={0.38}
+            opacity={0.22 + 0.46 * sunOpacity}
             blending={THREE.AdditiveBlending}
             side={THREE.DoubleSide}
           />
@@ -905,21 +1169,26 @@ const StarScene = memo(function StarScene({
   handleSelectStar,
   handleSelectConstellation,
   handleBackgroundPress,
+  backgroundColor,
+  shimmerIntensity,
+  starIntensity,
+  constellationOpacity,
+  sunScale,
+  sunOpacity,
 }) {
   return (
     <Canvas
       camera={{ position: [0, 0, 760], fov: 58, near: 0.1, far: 40000 }}
       gl={{ antialias: false, alpha: false, powerPreference: 'default' }}
-      raycaster={{ params: { Points: { threshold: 0.08 }, Line: { threshold: 0.03 } } }}
-      style={{ background: '#000008' }}
+      raycaster={{ params: { Points: { threshold: 0.045 }, Line: { threshold: 0.022 } } }}
+      style={{ background: backgroundColor }}
       onPointerMissed={handleBackgroundPress}
     >
       <CameraController
-        viewMorph={viewMorph}
         paused={paused}
         onInteractionChange={handleCameraInteractionChange}
       />
-      <BurningSun paused={paused} />
+      <BurningSun paused={paused} sunScale={sunScale} sunOpacity={sunOpacity} />
 
       {data && (
         <StarField
@@ -941,6 +1210,9 @@ const StarScene = memo(function StarScene({
           onSelectStar={handleSelectStar}
           onSelectConstellation={handleSelectConstellation}
           paused={paused}
+          shimmerIntensity={shimmerIntensity}
+          starIntensity={starIntensity}
+          constellationOpacity={constellationOpacity}
         />
       )}
 
@@ -966,6 +1238,7 @@ export default function App() {
   const [selectedStar, setSelectedStar] = useState(null);
   const [selectedConstellationId, setSelectedConstellationId] = useState(null);
   const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [observerTimestamp, setObserverTimestamp] = useState(() => Date.now());
   const [observerLocation, setObserverLocation] = useState({
     lat: 0,
@@ -975,6 +1248,45 @@ export default function App() {
   });
   const [paused, setPaused] = useState(false);
   const [isCameraInteracting, setIsCameraInteracting] = useState(false);
+  const [appearance, setAppearance] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('star-map-appearance-v1');
+      if (!saved) return { ...THEME_PRESETS.classic, themePreset: 'classic' };
+      const parsed = JSON.parse(saved);
+      return {
+        ...THEME_PRESETS.classic,
+        ...parsed,
+        themePreset: parsed.themePreset && THEME_PRESETS[parsed.themePreset]
+          ? parsed.themePreset
+          : 'classic',
+      };
+    } catch {
+      return { ...THEME_PRESETS.classic, themePreset: 'classic' };
+    }
+  });
+  const [favorites, setFavorites] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('star-map-favorites-v1');
+      if (!saved) return { stars: [], constellations: [] };
+      const parsed = JSON.parse(saved);
+      return {
+        stars: Array.isArray(parsed.stars) ? parsed.stars : [],
+        constellations: Array.isArray(parsed.constellations) ? parsed.constellations : [],
+      };
+    } catch {
+      return { stars: [], constellations: [] };
+    }
+  });
+  const [observationLog, setObservationLog] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('star-map-observation-log-v1');
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed.slice(0, 120) : [];
+    } catch {
+      return [];
+    }
+  });
   const [webglStatus, setWebglStatus] = useState(() => {
     const initial = getWebGLSupport();
     return { checked: true, ...initial };
@@ -1040,6 +1352,18 @@ export default function App() {
     }, 60_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem('star-map-appearance-v1', JSON.stringify(appearance));
+  }, [appearance]);
+
+  useEffect(() => {
+    window.localStorage.setItem('star-map-favorites-v1', JSON.stringify(favorites));
+  }, [favorites]);
+
+  useEffect(() => {
+    window.localStorage.setItem('star-map-observation-log-v1', JSON.stringify(observationLog));
+  }, [observationLog]);
 
   const dataMaxDistPc = data?.maxDistPc ?? 1e5;
   const clampedMaxDistPc = Math.max(1, Math.min(maxDistPc, dataMaxDistPc));
@@ -1128,6 +1452,63 @@ export default function App() {
     return total;
   }, [data, clampedMaxDistPc, visibleFromEarthOnly, observerSkyOnly, timeOffset, observerDirection]);
 
+  const searchResults = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (query.length < 2) return [];
+    const stars = namedStars
+      .filter((star) => star.name.toLowerCase().includes(query))
+      .slice(0, 4)
+      .map((star) => ({
+        type: 'star',
+        id: String(star.idx),
+        label: star.name,
+        payload: star,
+      }));
+    const constellations = constellationModel.constellations
+      .filter((entry) => entry.label.toLowerCase().includes(query))
+      .slice(0, 4)
+      .map((entry) => ({
+        type: 'constellation',
+        id: entry.id,
+        label: entry.label,
+        payload: entry,
+      }));
+    return [...stars, ...constellations].slice(0, 6);
+  }, [constellationModel.constellations, namedStars, searchQuery]);
+
+  const observationSummary = useMemo(() => {
+    const entries = observationLog.length;
+    if (entries === 0) return { entries: 0, streakDays: 0 };
+    const dayMs = 24 * 60 * 60 * 1000;
+    const uniqueDays = Array.from(
+      new Set(observationLog.map((entry) => new Date(entry.timestamp).toDateString()))
+    )
+      .map((day) => new Date(day).getTime())
+      .sort((a, b) => b - a);
+    let streakDays = 1;
+    for (let i = 1; i < uniqueDays.length; i++) {
+      const prev = uniqueDays[i - 1];
+      const next = uniqueDays[i];
+      if (Math.round((prev - next) / dayMs) === 1) {
+        streakDays += 1;
+      } else {
+        break;
+      }
+    }
+    return { entries, streakDays };
+  }, [observationLog]);
+
+  const registerObservation = useCallback((entry) => {
+    setObservationLog((prev) => {
+      const timestamp = Date.now();
+      const last = prev[0];
+      if (last && last.kind === entry.kind && last.id === entry.id && timestamp - last.timestamp < 20_000) {
+        return prev;
+      }
+      return [{ ...entry, timestamp }, ...prev].slice(0, 120);
+    });
+  }, []);
+
   const buildStarInfo = useCallback((idx) => {
     if (!data || idx == null || idx < 0 || idx >= data.count) return null;
     const hip = Math.round(data.hipIds[idx]);
@@ -1164,28 +1545,148 @@ export default function App() {
     setSelectedStar(star);
     setSelectedConstellationId(null);
     setHoveredStar(star);
-  }, []);
+    registerObservation({
+      kind: 'star',
+      id: String(star.idx),
+      label: star.name,
+    });
+  }, [registerObservation]);
 
   const handleSelectStarFromScene = useCallback((star) => {
     setSelectedStar(star);
     setSelectedConstellationId(null);
     setHoveredStar(star);
-  }, []);
+    registerObservation({
+      kind: 'star',
+      id: String(star.idx),
+      label: star.name,
+    });
+  }, [registerObservation]);
 
   const handleSelectConstellationFromScene = useCallback((constellation) => {
     setSelectedConstellationId(constellation.id);
     setSelectedStar(null);
-  }, []);
+    setHoveredStar(null);
+    registerObservation({
+      kind: 'constellation',
+      id: constellation.id,
+      label: constellation.label,
+    });
+  }, [registerObservation]);
 
   const handleHighlightConstellation = useCallback((constellationId) => {
     setSelectedConstellationId(constellationId);
     setSelectedStar(null);
-  }, []);
+    setHoveredStar(null);
+    const constellation = constellationById.get(constellationId);
+    if (constellation) {
+      registerObservation({
+        kind: 'constellation',
+        id: constellation.id,
+        label: constellation.label,
+      });
+    }
+  }, [constellationById, registerObservation]);
 
   const handleClearFocus = useCallback(() => {
     setSelectedStar(null);
     setSelectedConstellationId(null);
   }, []);
+
+  const handleSelectThemePreset = useCallback((presetId) => {
+    const preset = THEME_PRESETS[presetId];
+    if (!preset) return;
+    setAppearance((prev) => ({
+      ...prev,
+      ...preset,
+      themePreset: presetId,
+    }));
+  }, []);
+
+  const handleSetAppearanceValue = useCallback((key, value) => {
+    setAppearance((prev) => ({
+      ...prev,
+      [key]: value,
+      themePreset: 'custom',
+    }));
+  }, []);
+
+  const handleSelectSearchResult = useCallback((result) => {
+    if (result.type === 'star' && result.payload) {
+      handleSelectHighlightedStar(result.payload);
+    } else if (result.type === 'constellation' && result.payload) {
+      handleSelectConstellationFromScene(result.payload);
+    }
+    setSearchQuery('');
+  }, [handleSelectConstellationFromScene, handleSelectHighlightedStar]);
+
+  const handleToggleFavoriteStar = useCallback((star) => {
+    if (!star) return;
+    setFavorites((prev) => {
+      const exists = prev.stars.some((entry) => entry.idx === star.idx);
+      const stars = exists
+        ? prev.stars.filter((entry) => entry.idx !== star.idx)
+        : [...prev.stars, { idx: star.idx, name: star.name, hip: star.hip }];
+      return { ...prev, stars };
+    });
+  }, []);
+
+  const handleToggleFavoriteConstellation = useCallback((constellation) => {
+    if (!constellation) return;
+    setFavorites((prev) => {
+      const exists = prev.constellations.some((entry) => entry.id === constellation.id);
+      const constellations = exists
+        ? prev.constellations.filter((entry) => entry.id !== constellation.id)
+        : [...prev.constellations, { id: constellation.id, label: constellation.label }];
+      return { ...prev, constellations };
+    });
+  }, []);
+
+  const handleOpenWiki = useCallback((label) => {
+    const target = encodeURIComponent(String(label || '').trim().replace(/\s+/g, '_'));
+    if (!target) return;
+    window.open(`https://en.wikipedia.org/wiki/${target}`, '_blank', 'noopener,noreferrer');
+  }, []);
+
+  const handleShareTarget = useCallback((target) => {
+    const payload = {
+      target,
+      settings: {
+        colorMode,
+        viewMorph: Number(viewMorph.toFixed(2)),
+        maxDistPc: Number(clampedMaxDistPc.toFixed(2)),
+        timeOffset,
+        visibleFromEarthOnly,
+        observerSkyOnly,
+        showConstellations,
+        appearance,
+      },
+    };
+    const text = `Star Map preset\n${JSON.stringify(payload)}`;
+    if (navigator.share) {
+      navigator.share({
+        title: `Star Map • ${target?.label || 'Discovery'}`,
+        text,
+      }).catch((error) => {
+        console.warn('Share was cancelled or failed:', error);
+      });
+      return;
+    }
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch((error) => {
+        console.warn('Copy failed:', error);
+      });
+    }
+  }, [
+    appearance,
+    clampedMaxDistPc,
+    colorMode,
+    observerSkyOnly,
+    showConstellations,
+    timeOffset,
+    viewMorph,
+    visibleFromEarthOnly,
+  ]);
 
   const activeStar = selectedConstellation ? null : (selectedStar ?? hoveredStar);
   const activeStarConstellation = useMemo(() => {
@@ -1206,6 +1707,45 @@ export default function App() {
     if (!data || !activeStar) return null;
     return rgbToCss(getStarColorRGB(colorMode, data, activeStar.idx));
   }, [colorMode, data, activeStar]);
+  const isActiveStarFavorite = useMemo(
+    () => Boolean(activeStar && favorites.stars.some((entry) => entry.idx === activeStar.idx)),
+    [activeStar, favorites.stars]
+  );
+  const isSelectedConstellationFavorite = useMemo(
+    () => Boolean(
+      selectedConstellation
+      && favorites.constellations.some((entry) => entry.id === selectedConstellation.id)
+    ),
+    [favorites.constellations, selectedConstellation]
+  );
+  const favoritesCount = favorites.stars.length + favorites.constellations.length;
+  const favoriteItems = useMemo(() => {
+    const starItems = favorites.stars
+      .map((entry) => {
+        const star = namedStars.find((candidate) => candidate.idx === entry.idx);
+        if (!star) return null;
+        return {
+          type: 'star',
+          id: String(star.idx),
+          label: star.name,
+          payload: star,
+        };
+      })
+      .filter(Boolean);
+    const constellationItems = favorites.constellations
+      .map((entry) => {
+        const constellation = constellationById.get(entry.id);
+        if (!constellation) return null;
+        return {
+          type: 'constellation',
+          id: constellation.id,
+          label: constellation.label,
+          payload: constellation,
+        };
+      })
+      .filter(Boolean);
+    return [...starItems, ...constellationItems];
+  }, [constellationById, favorites.constellations, favorites.stars, namedStars]);
   const observerLocationLabel = observerLocation.source === 'geolocation'
     ? `Using ${observerLocation.label} for current visible sky.`
     : observerLocation.label;
@@ -1245,6 +1785,12 @@ export default function App() {
           handleSelectStar={handleSelectStarFromScene}
           handleSelectConstellation={handleSelectConstellationFromScene}
           handleBackgroundPress={handleClearFocus}
+          backgroundColor={appearance.backgroundColor}
+          shimmerIntensity={appearance.shimmerIntensity}
+          starIntensity={appearance.starIntensity}
+          constellationOpacity={appearance.constellationOpacity}
+          sunScale={appearance.sunScale}
+          sunOpacity={appearance.sunOpacity}
         />
       )}
 
@@ -1267,6 +1813,16 @@ export default function App() {
           selectedStarIndex={selectedStarIndex}
           onSelectHighlightedStar={handleSelectHighlightedStar}
           paused={paused} setPaused={setPaused}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          searchResults={searchResults}
+          onSelectSearchResult={handleSelectSearchResult}
+          appearance={appearance}
+          onSelectThemePreset={handleSelectThemePreset}
+          onSetAppearanceValue={handleSetAppearanceValue}
+          favoritesCount={favoritesCount}
+          favoriteItems={favoriteItems}
+          observationSummary={observationSummary}
         />
       )}
 
@@ -1275,6 +1831,10 @@ export default function App() {
           constellation={selectedConstellation}
           starsInConstellation={selectedConstellationStars}
           onClearFocus={handleClearFocus}
+          isFavorite={isSelectedConstellationFavorite}
+          onToggleFavorite={handleToggleFavoriteConstellation}
+          onShareTarget={handleShareTarget}
+          onOpenWiki={handleOpenWiki}
         />
       )}
 
@@ -1285,6 +1845,10 @@ export default function App() {
           constellation={activeStarConstellation}
           onHighlightConstellation={handleHighlightConstellation}
           onClearFocus={selectedStar ? handleClearFocus : null}
+          isFavorite={isActiveStarFavorite}
+          onToggleFavorite={handleToggleFavoriteStar}
+          onOpenWiki={handleOpenWiki}
+          onShareTarget={handleShareTarget}
         />
       )}
     </div>

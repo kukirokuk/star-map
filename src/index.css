@@ -176,6 +176,49 @@ html, body, #root {
   font-weight: 600;
 }
 
+.panel-intro-details {
+  border: 1px solid rgba(123, 175, 255, 0.18);
+  border-radius: 10px;
+  background: linear-gradient(
+    180deg,
+    rgba(22, 38, 81, 0.44) 0%,
+    rgba(10, 19, 43, 0.44) 100%
+  );
+}
+
+.panel-intro-summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(190, 215, 255, 0.8);
+  user-select: none;
+}
+.panel-intro-summary::-webkit-details-marker { display: none; }
+.panel-intro-summary::after {
+  content: '›';
+  font-size: 13px;
+  transition: transform 0.2s ease;
+  transform: rotate(90deg);
+}
+details.panel-intro-details:not([open]) .panel-intro-summary::after {
+  transform: rotate(0deg);
+}
+
+.panel-intro-details .panel-intro {
+  margin: 0;
+  border: none;
+  border-top: 1px solid rgba(123, 175, 255, 0.12);
+  border-radius: 0 0 10px 10px;
+  background: none;
+}
+
 .panel-status-row {
   display: flex;
   flex-wrap: wrap;
@@ -799,6 +842,8 @@ html, body, #root {
   border: 1px solid rgba(117, 176, 255, 0.34);
   background: linear-gradient(180deg, rgba(8, 15, 34, 0.95) 0%, rgba(5, 10, 24, 0.94) 100%);
   box-shadow: 0 18px 34px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 .wiki-preview-header {
@@ -901,6 +946,28 @@ html, body, #root {
 .spec-G { color: #FFD94D !important; }
 .spec-K { color: #FF8C33 !important; }
 .spec-M { color: #FF2B00 !important; }
+
+/* Collapsible control groups */
+details.control-group > summary.control-label {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+details.control-group > summary.control-label::-webkit-details-marker { display: none; }
+details.control-group > summary.control-label::after {
+  content: '›';
+  font-size: 14px;
+  line-height: 1;
+  transition: transform 0.18s ease;
+  transform: rotate(90deg);
+  opacity: 0.7;
+}
+details.control-group:not([open]) > summary.control-label::after {
+  transform: rotate(0deg);
+}
 
 @media (max-width: 920px) {
   .control-panel {

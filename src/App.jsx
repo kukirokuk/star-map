@@ -413,17 +413,14 @@ function StarTooltip({
           {lightSpeedYears.toFixed(1)} years
         </span>
       </div>
-      {parkerYears && (
-        <div className="tooltip-row">
-          <span>At fastest probe</span>
-          <span>{Math.round(parkerYears).toLocaleString()} years</span>
-        </div>
-      )}
-      {earthTechYears && (
-        <div className="tooltip-row">
-          <span>At Earth craft speed</span>
-          <span>{Math.round(earthTechYears).toLocaleString()} years</span>
-        </div>
+
+      {constellation && onHighlightConstellation && (
+        <button
+          className="tooltip-primary-btn"
+          onClick={() => onHighlightConstellation(constellation.id)}
+        >
+          Highlight {constellation.label}
+        </button>
       )}
 
       <details className="tooltip-details">
@@ -444,40 +441,43 @@ function StarTooltip({
             <span>{constellation.label}</span>
           </div>
         )}
+        {parkerYears && (
+          <div className="tooltip-row">
+            <span>At fastest probe</span>
+            <span>{Math.round(parkerYears).toLocaleString()} years</span>
+          </div>
+        )}
+        {earthTechYears && (
+          <div className="tooltip-row">
+            <span>At Earth craft speed</span>
+            <span>{Math.round(earthTechYears).toLocaleString()} years</span>
+          </div>
+        )}
+        {approxRadiusRsun && (
+          <div className="size-compare">
+            <div className="size-compare-label">
+              Radius estimate vs Sun: {approxRadiusRsun.toFixed(2)}x
+            </div>
+            <div className="size-compare-orbs">
+              <div className="size-compare-item">
+                <div className="size-orb sun" />
+                <small>Sun</small>
+              </div>
+              <div className="size-compare-item">
+                <div
+                  className="size-orb star"
+                  style={{
+                    transform: `scale(${scaleRatio})`,
+                    background: accentColor || '#ffd27a',
+                  }}
+                />
+                <small>This star</small>
+              </div>
+            </div>
+          </div>
+        )}
       </details>
 
-      {constellation && onHighlightConstellation && (
-        <button
-          className="tooltip-primary-btn"
-          onClick={() => onHighlightConstellation(constellation.id)}
-        >
-          Highlight all stars in {constellation.label}
-        </button>
-      )}
-
-      {approxRadiusRsun && (
-        <div className="size-compare">
-          <div className="size-compare-label">
-            Radius estimate vs Sun: {approxRadiusRsun.toFixed(2)}x
-          </div>
-          <div className="size-compare-orbs">
-            <div className="size-compare-item">
-              <div className="size-orb sun" />
-              <small>Sun</small>
-            </div>
-            <div className="size-compare-item">
-              <div
-                className="size-orb star"
-                style={{
-                  transform: `scale(${scaleRatio})`,
-                  background: accentColor || '#ffd27a',
-                }}
-              />
-              <small>This star</small>
-            </div>
-          </div>
-        </div>
-      )}
       <div className="tooltip-actions-row">
         {onOpenWiki && (
           <button className="tooltip-action-btn" onClick={() => onOpenWiki(tooltipName)}>
@@ -494,9 +494,6 @@ function StarTooltip({
             Share view
           </button>
         )}
-      </div>
-      <div className="tooltip-footnote">
-        Tip: click this star to lock the Sun connector while you explore.
       </div>
     </div>
   );
@@ -550,10 +547,6 @@ function ConstellationTooltip({
           <small>Nearest to farthest</small>
         </div>
       </div>
-      <div className="tooltip-row">
-        <span>Tip</span>
-        <span>Click any highlighted star to inspect it individually.</span>
-      </div>
       <div className="tooltip-actions-row">
         {onOpenWiki && (
           <button className="tooltip-action-btn" onClick={() => onOpenWiki(constellation.label)}>
@@ -570,6 +563,9 @@ function ConstellationTooltip({
             Share view
           </button>
         )}
+      </div>
+      <div className="tooltip-footnote">
+        Click any highlighted star to inspect it individually.
       </div>
     </div>
   );
@@ -613,16 +609,16 @@ function IauConstellationTooltip({ constellation, onOpenWiki, onClearFocus }) {
         <span>Best season</span>
         <span>{constellation.bestSeason}</span>
       </div>
-      <div className="tooltip-footnote">
-        Official constellations are sky regions. Pattern lines in this map are
-        simplified visual aids and can look different from reference charts.
-      </div>
       <div className="tooltip-actions-row">
         {onOpenWiki && (
           <button className="tooltip-action-btn" onClick={() => onOpenWiki(constellation.name)}>
             Wiki preview
           </button>
         )}
+      </div>
+      <div className="tooltip-footnote">
+        Official constellations are sky regions. Pattern lines in this map are
+        simplified visual aids and can look different from reference charts.
       </div>
     </div>
   );
@@ -733,11 +729,14 @@ function ControlPanel({
           title={paused ? 'Resume animation' : 'Pause animation'}
         >{paused ? '▶' : '⏸'}</button>
       </div>
-      <div className="panel-intro">
-        Quick start: move <strong>View Mode</strong>, then click any star in the
-        scene or from <strong>Highlights</strong> to focus it. Drag to orbit, wheel
-        to zoom, and click empty space to clear selection.
-      </div>
+      <details className="panel-intro-details">
+        <summary className="panel-intro-summary">Quick start</summary>
+        <p className="panel-intro">
+          Move <strong>View Mode</strong>, then click any star in the
+          scene or from <strong>Highlights</strong> to focus it. Drag to orbit,
+          wheel to zoom, and click empty space to clear selection.
+        </p>
+      </details>
       <div className="panel-status-row">
         <span>{viewModePct}% Space</span>
         <span>{Number(ly).toLocaleString()} ly range</span>
@@ -790,36 +789,33 @@ function ControlPanel({
             title="Color stars by stellar class (B-V index)."
           >Spectral</button>
         </div>
-      </div>
-
-      {/* Color legend */}
-      <div className="legend">
-        {colorMode === 'distance' ? (
-          <>
-            <span style={{color:'#FFFFFF'}}>■ Near</span>
-            <span style={{color:'#7dc6ff'}}>■ Close</span>
-            <span style={{color:'#ffd870'}}>■ Mid</span>
-            <span style={{color:'#ff9854'}}>■ Far</span>
-            <span style={{color:'#FF4400'}}>■ Distant</span>
-            <span style={{color:'#CC0000'}}>■ Remote</span>
-          </>
-        ) : (
-          <>
-            <span style={{color:'#7388FF'}}>■ O/B</span>
-            <span style={{color:'#AACCFF'}}>■ A</span>
-            <span style={{color:'#FFF5CC'}}>■ F/G</span>
-            <span style={{color:'#FFD400'}}>■ G</span>
-            <span style={{color:'#FF7700'}}>■ K</span>
-            <span style={{color:'#FF2200'}}>■ M</span>
-          </>
+        <div className="legend">
+          {colorMode === 'distance' ? (
+            <>
+              <span style={{color:'#FFFFFF'}}>■ Near</span>
+              <span style={{color:'#7dc6ff'}}>■ Close</span>
+              <span style={{color:'#ffd870'}}>■ Mid</span>
+              <span style={{color:'#ff9854'}}>■ Far</span>
+              <span style={{color:'#FF4400'}}>■ Distant</span>
+              <span style={{color:'#CC0000'}}>■ Remote</span>
+            </>
+          ) : (
+            <>
+              <span style={{color:'#7388FF'}}>■ O/B</span>
+              <span style={{color:'#AACCFF'}}>■ A</span>
+              <span style={{color:'#FFF5CC'}}>■ F/G</span>
+              <span style={{color:'#FFD400'}}>■ G</span>
+              <span style={{color:'#FF7700'}}>■ K</span>
+              <span style={{color:'#FF2200'}}>■ M</span>
+            </>
+          )}
+        </div>
+        {colorMode === 'distance' && (
+          <div className="legend-hint">
+            Colors map percentile rank — equal star counts per band
+          </div>
         )}
       </div>
-
-      {colorMode === 'distance' && (
-        <div className="legend-hint">
-          Colors map percentile rank — equal star counts per band
-        </div>
-      )}
 
       {/* View mode */}
       <div className="control-group" title="Sphere keeps the celestial sphere view. Space shows true 3D star distances.">
@@ -910,8 +906,8 @@ function ControlPanel({
         <div className="control-help">{observerLocationLabel}</div>
       </div>
 
-      <div className="control-group" title="Customize visuals, save and share your preferred look.">
-        <div className="control-label">Appearance</div>
+      <details className="control-group" title="Customize visuals, save and share your preferred look.">
+        <summary className="control-label">Appearance</summary>
         <div className="toggle-row">
           {Object.values(THEME_PRESETS).map((preset) => (
             <button
@@ -986,7 +982,7 @@ function ControlPanel({
             onChange={(e) => onSetAppearanceValue('sunOpacity', Number(e.target.value))}
           />
         </label>
-      </div>
+      </details>
 
       {colorMode === 'spectral' && (
         <div className="control-group" title="Filter stars by estimated temperature range.">
@@ -1005,46 +1001,45 @@ function ControlPanel({
               Disabled
             </button>
           </div>
-          <label className="mini-control">
-            <span>Min temp</span>
-            <input
-              type="range"
-              min={temperatureRange.min}
-              max={temperatureRange.max}
-              step={100}
-              value={temperatureMinK}
-              onChange={(e) => setTemperatureMinK(
-                Math.max(
-                  temperatureRange.min,
-                  Math.min(Number(e.target.value), temperatureMaxK - 100)
-                )
-              )}
-            />
-          </label>
-          <label className="mini-control">
-            <span>{Math.round(temperatureMinK).toLocaleString()} K</span>
-            <span />
-          </label>
-          <label className="mini-control">
-            <span>Max temp</span>
-            <input
-              type="range"
-              min={temperatureRange.min}
-              max={temperatureRange.max}
-              step={100}
-              value={temperatureMaxK}
-              onChange={(e) => setTemperatureMaxK(
-                Math.min(
-                  temperatureRange.max,
-                  Math.max(Number(e.target.value), temperatureMinK + 100)
-                )
-              )}
-            />
-          </label>
-          <label className="mini-control">
-            <span>{Math.round(temperatureMaxK).toLocaleString()} K</span>
-            <span />
-          </label>
+          {temperatureFilterEnabled && (
+            <>
+              <label className="mini-control">
+                <span>Min</span>
+                <input
+                  type="range"
+                  min={temperatureRange.min}
+                  max={temperatureRange.max}
+                  step={100}
+                  value={temperatureMinK}
+                  onChange={(e) => setTemperatureMinK(
+                    Math.max(
+                      temperatureRange.min,
+                      Math.min(Number(e.target.value), temperatureMaxK - 100)
+                    )
+                  )}
+                />
+              </label>
+              <label className="mini-control">
+                <span>Max</span>
+                <input
+                  type="range"
+                  min={temperatureRange.min}
+                  max={temperatureRange.max}
+                  step={100}
+                  value={temperatureMaxK}
+                  onChange={(e) => setTemperatureMaxK(
+                    Math.min(
+                      temperatureRange.max,
+                      Math.max(Number(e.target.value), temperatureMinK + 100)
+                    )
+                  )}
+                />
+              </label>
+              <div className="control-help">
+                {Math.round(temperatureMinK).toLocaleString()} K – {Math.round(temperatureMaxK).toLocaleString()} K
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -1151,8 +1146,8 @@ function ControlPanel({
         </ul>
       </div>
 
-      <div className="control-group" title="Track your discoveries and progress.">
-        <div className="control-label">Observation log</div>
+      <details className="control-group" title="Track your discoveries and progress.">
+        <summary className="control-label">Observation log</summary>
         <div className="panel-status-row">
           <span>{favoritesCount} favorites</span>
           <span>{observationSummary.entries} visits</span>
@@ -1177,10 +1172,10 @@ function ControlPanel({
         <div className="control-help">
           Save stars or constellations from tooltip. Streak counts unique days with at least one visit.
         </div>
-      </div>
+      </details>
 
-      <div className="control-group" title="Browse all 88 officially recognized IAU constellations.">
-        <div className="control-label">IAU Constellations (88)</div>
+      <details className="control-group" title="Browse all 88 officially recognized IAU constellations.">
+        <summary className="control-label">IAU Constellations (88)</summary>
         <div className="control-help">
           {IAU_CONSTELLATION_FACTS.note}
         </div>
@@ -1249,7 +1244,7 @@ function ControlPanel({
             <li className="notable-empty">No constellation matches current filters.</li>
           )}
         </ul>
-      </div>
+      </details>
     </div>
   );
 }

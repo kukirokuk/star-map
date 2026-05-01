@@ -16,6 +16,7 @@ import { CameraController } from './CameraController';
 import { getStarColorRGB, rgbToCss } from './starColor';
 import { buildConstellationModel } from './constellations';
 import { IAU_CONSTELLATIONS, IAU_CONSTELLATION_FACTS, IAU_FAMILIES } from './iauConstellations';
+import { IAU_LINES_BY_ID } from './iauConstellationLines';
 
 const SceneBloom = lazy(() => import('./SceneBloom'));
 
@@ -1137,7 +1138,7 @@ function ControlPanel({
                   onClick={() => setIauOnlyZodiac(false)}>All</button>
               </div>
               <ul className="search-results iau-result-list">
-                {iauResults.slice(0, 9).map((entry) => (
+                {iauResults.map((entry) => (
                   <li key={entry.id}>
                     <button
                       className={`search-result-btn ${
@@ -1418,6 +1419,10 @@ const StarScene = memo(function StarScene({
   temperatureFilterEnabled,
   temperatureMinK,
   temperatureMaxK,
+  iauAllLineBuffer,
+  iauSelectedLineBuffer,
+  selectedIauConstellationId,
+  onRequestCameraPose,
 }) {
   return (
     <Canvas
@@ -1467,6 +1472,10 @@ const StarScene = memo(function StarScene({
           temperatureFilterEnabled={temperatureFilterEnabled}
           temperatureMinK={temperatureMinK}
           temperatureMaxK={temperatureMaxK}
+          iauAllLineBuffer={iauAllLineBuffer}
+          iauSelectedLineBuffer={iauSelectedLineBuffer}
+          selectedIauConstellationId={selectedIauConstellationId}
+          onRequestCameraPose={onRequestCameraPose}
         />
       )}
 
@@ -1864,6 +1873,26 @@ export default function App() {
     });
   }, [iauFamily, iauHemisphere, iauOnlyZodiac, iauQuery]);
 
+  // IAU constellation line buffers (static, computed once from module-level constant)
+  const iauAllLineBuffer = useMemo(() => {
+    let total = 0;
+    for (const key of Object.keys(IAU_LINES_BY_ID)) total += IAU_LINES_BY_ID[key].length;
+    const buf = new Float32Array(total);
+    let ptr = 0;
+    for (const key of Object.keys(IAU_LINES_BY_ID)) {
+      const segs = IAU_LINES_BY_ID[key];
+      for (let i = 0; i < segs.length; i++) buf[ptr++] = segs[i];
+    }
+    return buf;
+  }, []);
+
+  const iauSelectedLineBuffer = useMemo(() => {
+    if (!selectedIauConstellationId) return null;
+    const segs = IAU_LINES_BY_ID[selectedIauConstellationId];
+    if (!segs?.length) return null;
+    return new Float32Array(segs);
+  }, [selectedIauConstellationId]);
+
   const observationSummary = useMemo(() => {
     const entries = observationLog.length;
     if (entries === 0) return { entries: 0, streakDays: 0 };
@@ -2027,6 +2056,7 @@ export default function App() {
       id: `iau-${constellation.id}`,
       label: `${constellation.name} (IAU)`,
     });
+    // Camera pan is handled in StarField.jsx where rotRef (group Y rotation) is accessible
   }, [registerObservation]);
 
   const handleSelectSearchResult = useCallback((result) => {
@@ -2272,6 +2302,10 @@ export default function App() {
           temperatureFilterEnabled={temperatureFilterEnabled}
           temperatureMinK={temperatureMinK}
           temperatureMaxK={temperatureMaxK}
+          iauAllLineBuffer={iauAllLineBuffer}
+          iauSelectedLineBuffer={iauSelectedLineBuffer}
+          selectedIauConstellationId={selectedIauConstellationId}
+          onRequestCameraPose={setRequestedCameraPose}
         />
       )}
 

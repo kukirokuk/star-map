@@ -192,6 +192,10 @@ export function StarField({
   temperatureFilterEnabled = false,
   temperatureMinK = 2400,
   temperatureMaxK = 14000,
+  iauAllLineBuffer = null,
+  iauSelectedLineBuffer = null,
+  selectedIauConstellationId = null,
+  onRequestCameraPose = null,
 }) {
   const groupRef = useRef();
   const pointsRef = useRef();
@@ -233,6 +237,8 @@ export function StarField({
   const cameraRightRef = useRef(new THREE.Vector3(1, 0, 0));
   const cameraUpRef = useRef(new THREE.Vector3(0, 1, 0));
   const pointerDownClientRef = useRef({ x: 0, y: 0 });
+  const iauAllLinesRef = useRef();
+  const iauSelectedLinesRef = useRef();
   const derivedConstellationModel = useMemo(
     () => constellationModel ?? buildConstellationModel(data),
     [constellationModel, data]
@@ -271,6 +277,48 @@ export function StarField({
   useEffect(() => {
     morphTargetRef.current = Math.max(0, Math.min(1, viewMorph));
   }, [viewMorph]);
+
+  // Update IAU all-constellation line positions when buffer is provided
+  useEffect(() => {
+    if (!iauAllLinesRef.current || !iauAllLineBuffer?.length) return;
+    const geo = iauAllLinesRef.current.geometry;
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(iauAllLineBuffer), 3));
+    geo.attributes.position.needsUpdate = true;
+  }, [iauAllLineBuffer]);
+
+  // Update selected IAU constellation line positions when selection changes
+  useEffect(() => {
+    if (!iauSelectedLinesRef.current) return;
+    const geo = iauSelectedLinesRef.current.geometry;
+    if (iauSelectedLineBuffer?.length) {
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(iauSelectedLineBuffer), 3));
+    } else {
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+    }
+    if (geo.attributes.position) geo.attributes.position.needsUpdate = true;
+  }, [iauSelectedLineBuffer]);
+
+  // Auto-pan camera toward selected IAU constellation, compensating for group Y rotation
+  useEffect(() => {
+    if (!iauSelectedLineBuffer?.length || !onRequestCameraPose) return;
+    let cx = 0, cy = 0, cz = 0;
+    const n = iauSelectedLineBuffer.length / 3;
+    for (let i = 0; i < iauSelectedLineBuffer.length; i += 3) {
+      cx += iauSelectedLineBuffer[i];
+      cy += iauSelectedLineBuffer[i + 1];
+      cz += iauSelectedLineBuffer[i + 2];
+    }
+    cx /= n; cy /= n; cz /= n;
+    const localLen = Math.sqrt(cx * cx + cy * cy + cz * cz);
+    if (!localLen) return;
+    cx /= localLen; cy /= localLen; cz /= localLen;
+    // Apply current group Y rotation to get world-space direction
+    const theta = rotRef.current;
+    const wx = cx * Math.cos(theta) + cz * Math.sin(theta);
+    const wy = cy;
+    const wz = -cx * Math.sin(theta) + cz * Math.cos(theta);
+    onRequestCameraPose({ position: [wx * 760, wy * 760, wz * 760], target: [0, 0, 0] });
+  }, [iauSelectedLineBuffer, onRequestCameraPose]);
 
   useEffect(() => {
     selectionProgressRef.current = 0;
@@ -493,6 +541,21 @@ export function StarField({
           selectedConstellationMaterialRef.current.opacity = 0.34;
         }
       }
+    }
+
+    // IAU constellation line opacity (static positions, only opacity animated)
+    if (iauAllLinesRef.current?.material) {
+      const sphereFade = Math.max(0, 1 - morphRef.current * 2);
+      iauAllLinesRef.current.material.opacity = showConstellations
+        ? 0.055 * sphereFade * constellationOpacity
+        : 0;
+    }
+    if (iauSelectedLinesRef.current?.material) {
+      const sphereFade = Math.max(0, 1 - morphRef.current * 1.5);
+      const newOpacity = selectedIauConstellationId
+        ? 0.55 * sphereFade * constellationOpacity
+        : 0;
+      iauSelectedLinesRef.current.material.opacity = newOpacity;
     }
 
     if (hoverRingRef.current) {
@@ -855,6 +918,30 @@ export function StarField({
         <torusGeometry args={[0.018, 0.0015, 8, 44]} />
         <meshBasicMaterial color="#d9ecff" transparent opacity={0.9} />
       </mesh>
+
+      {/* IAU official constellation lines (all 88, dim background layer) */}
+      <lineSegments ref={iauAllLinesRef} renderOrder={1}>
+        <bufferGeometry />
+        <lineBasicMaterial
+          color="#3355aa"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </lineSegments>
+
+      {/* IAU selected constellation highlight */}
+      <lineSegments ref={iauSelectedLinesRef} renderOrder={4}>
+        <bufferGeometry />
+        <lineBasicMaterial
+          color="#88aaff"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </lineSegments>
 
       {selectedStarIndex != null && (
         <>

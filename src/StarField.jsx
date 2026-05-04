@@ -45,6 +45,30 @@ function computeStarPosition(data, idx, timeOffset, morph) {
   return [x * radius, y * radius, z * radius];
 }
 
+// Allocation-free version: writes directly into typed array at offset `off`
+function fillStarPosition(data, idx, timeOffset, morph, arr, off) {
+  if (!data || idx < 0 || idx >= data.count) {
+    arr[off] = 0; arr[off + 1] = 0; arr[off + 2] = 0;
+    return;
+  }
+  const ra = data.raRads[idx] + data.pmRas[idx] * timeOffset * MAS_TO_RAD;
+  const dec = Math.max(
+    -Math.PI / 2,
+    Math.min(Math.PI / 2, data.decRads[idx] + data.pmDecs[idx] * timeOffset * MAS_TO_RAD)
+  );
+  const x = Math.cos(dec) * Math.cos(ra);
+  const y = Math.cos(dec) * Math.sin(ra);
+  const z = Math.sin(dec);
+  const safeMaxDist = Math.max(data.maxDistPc, 1);
+  const distNorm = Math.max(
+    0,
+    Math.min(1, Math.log2(data.distPcs[idx] + 1) / Math.log2(safeMaxDist + 1))
+  );
+  const spaceRadius = 1 + 14 * Math.pow(distNorm, 0.85);
+  const radius = 1 + (spaceRadius - 1) * morph;
+  arr[off] = x * radius; arr[off + 1] = y * radius; arr[off + 2] = z * radius;
+}
+
 // ─── Shaders ──────────────────────────────────────────────────────────────────
 const vertexShader = /* glsl */ `
   precision highp float;
@@ -195,6 +219,9 @@ export function StarField({
   iauAllLineBuffer = null,
   iauSelectedLineBuffer = null,
   iauZodiacLineBuffer = null,
+  iauAllLineIndexPairs = null,
+  iauSelectedLineIndexPairs = null,
+  iauZodiacLineIndexPairs = null,
   selectedIauConstellationId = null,
   highlightAllZodiac = false,
   onRequestCameraPose = null,
@@ -244,6 +271,11 @@ export function StarField({
   const iauZodiacLinesRef = useRef();
   const iauEclipticRingRef = useRef();
   const iauSelectedStarGlowRef = useRef();
+  const iauAllLinesPosAttrRef = useRef(null);
+  const iauSelectedLinesPosAttrRef = useRef(null);
+  const iauZodiacLinesPosAttrRef = useRef(null);
+  const iauGlowPosAttrRef = useRef(null);
+  const iauGlowIndicesRef = useRef(null); // unique star indices for glow points
   const derivedConstellationModel = useMemo(
     () => constellationModel ?? buildConstellationModel(data),
     [constellationModel, data]
@@ -283,53 +315,81 @@ export function StarField({
     morphTargetRef.current = Math.max(0, Math.min(1, viewMorph));
   }, [viewMorph]);
 
-  // Update IAU all-constellation line positions when buffer is provided
+  // IAU all-constellation line positions — dynamic (morph follows stars) when index pairs available
   useEffect(() => {
-    if (!iauAllLinesRef.current || !iauAllLineBuffer?.length) return;
+    if (!iauAllLinesRef.current) return;
     const geo = iauAllLinesRef.current.geometry;
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(iauAllLineBuffer), 3));
-    geo.attributes.position.needsUpdate = true;
-  }, [iauAllLineBuffer]);
+    if (iauAllLineIndexPairs?.length) {
+      const posArr = new Float32Array(iauAllLineIndexPairs.length * 3);
+      const attr = new THREE.BufferAttribute(posArr, 3);
+      attr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('position', attr);
+      iauAllLinesPosAttrRef.current = attr;
+    } else if (iauAllLineBuffer?.length) {
+      const attr = new THREE.BufferAttribute(new Float32Array(iauAllLineBuffer), 3);
+      geo.setAttribute('position', attr);
+      iauAllLinesPosAttrRef.current = null;
+    }
+    if (geo.attributes.position) geo.attributes.position.needsUpdate = true;
+  }, [iauAllLineIndexPairs, iauAllLineBuffer]);
 
-  // Update zodiac-only line buffer
+  // Zodiac-only line positions
   useEffect(() => {
     if (!iauZodiacLinesRef.current) return;
     const geo = iauZodiacLinesRef.current.geometry;
-    if (iauZodiacLineBuffer?.length) {
-      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(iauZodiacLineBuffer), 3));
+    if (iauZodiacLineIndexPairs?.length) {
+      const posArr = new Float32Array(iauZodiacLineIndexPairs.length * 3);
+      const attr = new THREE.BufferAttribute(posArr, 3);
+      attr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('position', attr);
+      iauZodiacLinesPosAttrRef.current = attr;
+    } else if (iauZodiacLineBuffer?.length) {
+      const attr = new THREE.BufferAttribute(new Float32Array(iauZodiacLineBuffer), 3);
+      geo.setAttribute('position', attr);
+      iauZodiacLinesPosAttrRef.current = null;
     } else {
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+      iauZodiacLinesPosAttrRef.current = null;
     }
     if (geo.attributes.position) geo.attributes.position.needsUpdate = true;
-  }, [iauZodiacLineBuffer]);
+  }, [iauZodiacLineIndexPairs, iauZodiacLineBuffer]);
 
-  // Update selected IAU constellation line positions when selection changes
+  // Selected constellation line positions + camera pan
   useEffect(() => {
     if (!iauSelectedLinesRef.current) return;
     const geo = iauSelectedLinesRef.current.geometry;
-    if (iauSelectedLineBuffer?.length) {
-      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(iauSelectedLineBuffer), 3));
+    if (iauSelectedLineIndexPairs?.length) {
+      const posArr = new Float32Array(iauSelectedLineIndexPairs.length * 3);
+      const attr = new THREE.BufferAttribute(posArr, 3);
+      attr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('position', attr);
+      iauSelectedLinesPosAttrRef.current = attr;
+    } else if (iauSelectedLineBuffer?.length) {
+      const attr = new THREE.BufferAttribute(new Float32Array(iauSelectedLineBuffer), 3);
+      geo.setAttribute('position', attr);
+      iauSelectedLinesPosAttrRef.current = null;
     } else {
       geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+      iauSelectedLinesPosAttrRef.current = null;
     }
     if (geo.attributes.position) geo.attributes.position.needsUpdate = true;
-  }, [iauSelectedLineBuffer]);
+  }, [iauSelectedLineIndexPairs, iauSelectedLineBuffer]);
 
-  // Auto-pan camera toward selected IAU constellation, compensating for group Y rotation
+  // Auto-pan camera toward selected IAU constellation centroid (sphere coords work for direction)
   useEffect(() => {
-    if (!iauSelectedLineBuffer?.length || !onRequestCameraPose) return;
+    if (!onRequestCameraPose) return;
+    // Use sphere-coord buffer for centroid (direction doesn't change with morph)
+    const buf = iauSelectedLineBuffer;
+    if (!buf?.length) return;
     let cx = 0, cy = 0, cz = 0;
-    const n = iauSelectedLineBuffer.length / 3;
-    for (let i = 0; i < iauSelectedLineBuffer.length; i += 3) {
-      cx += iauSelectedLineBuffer[i];
-      cy += iauSelectedLineBuffer[i + 1];
-      cz += iauSelectedLineBuffer[i + 2];
+    const n = buf.length / 3;
+    for (let i = 0; i < buf.length; i += 3) {
+      cx += buf[i]; cy += buf[i + 1]; cz += buf[i + 2];
     }
     cx /= n; cy /= n; cz /= n;
     const localLen = Math.sqrt(cx * cx + cy * cy + cz * cz);
     if (!localLen) return;
     cx /= localLen; cy /= localLen; cz /= localLen;
-    // Apply current group Y rotation to get world-space direction
     const theta = rotRef.current;
     const wx = cx * Math.cos(theta) + cz * Math.sin(theta);
     const wy = cy;
@@ -337,27 +397,40 @@ export function StarField({
     onRequestCameraPose({ position: [wx * 760, wy * 760, wz * 760], target: [0, 0, 0] });
   }, [iauSelectedLineBuffer, onRequestCameraPose]);
 
-  // Extract star glow positions from selected constellation endpoints (deduplicated)
+  // Glow points: deduplicate unique star indices from selected constellation
   useEffect(() => {
     if (!iauSelectedStarGlowRef.current) return;
     const geo = iauSelectedStarGlowRef.current.geometry;
-    if (!iauSelectedLineBuffer?.length) {
-      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
-      if (geo.attributes.position) geo.attributes.position.needsUpdate = true;
-      return;
-    }
-    const seen = new Set();
-    const pts = [];
-    for (let i = 0; i < iauSelectedLineBuffer.length; i += 3) {
-      const key = `${Math.round(iauSelectedLineBuffer[i] * 1000)},${Math.round(iauSelectedLineBuffer[i + 1] * 1000)},${Math.round(iauSelectedLineBuffer[i + 2] * 1000)}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        pts.push(iauSelectedLineBuffer[i], iauSelectedLineBuffer[i + 1], iauSelectedLineBuffer[i + 2]);
+    if (iauSelectedLineIndexPairs?.length) {
+      // Deduplicate star indices
+      const uniqueIndices = Array.from(new Set(iauSelectedLineIndexPairs)).filter((i) => i >= 0);
+      const posArr = new Float32Array(uniqueIndices.length * 3);
+      const attr = new THREE.BufferAttribute(posArr, 3);
+      attr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('position', attr);
+      iauGlowPosAttrRef.current = attr;
+      iauGlowIndicesRef.current = new Int32Array(uniqueIndices);
+    } else if (iauSelectedLineBuffer?.length) {
+      // Fallback: use static sphere coords
+      const seen = new Set();
+      const pts = [];
+      for (let i = 0; i < iauSelectedLineBuffer.length; i += 3) {
+        const key = `${Math.round(iauSelectedLineBuffer[i] * 1000)},${Math.round(iauSelectedLineBuffer[i + 1] * 1000)},${Math.round(iauSelectedLineBuffer[i + 2] * 1000)}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          pts.push(iauSelectedLineBuffer[i], iauSelectedLineBuffer[i + 1], iauSelectedLineBuffer[i + 2]);
+        }
       }
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts), 3));
+      iauGlowPosAttrRef.current = null;
+      iauGlowIndicesRef.current = null;
+    } else {
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
+      iauGlowPosAttrRef.current = null;
+      iauGlowIndicesRef.current = null;
     }
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts), 3));
-    geo.attributes.position.needsUpdate = true;
-  }, [iauSelectedLineBuffer]);
+    if (geo.attributes.position) geo.attributes.position.needsUpdate = true;
+  }, [iauSelectedLineIndexPairs, iauSelectedLineBuffer]);
 
   useEffect(() => {
     selectionProgressRef.current = 0;
@@ -596,27 +669,53 @@ export function StarField({
       }
     }
 
-    // IAU constellation line opacity (static positions, only opacity animated)
+    // IAU constellation line dynamic position updates (follow stars through morph)
+    const morphNow = morphRef.current;
+    if (iauAllLinesPosAttrRef.current && iauAllLineIndexPairs?.length) {
+      const posArr = iauAllLinesPosAttrRef.current.array;
+      for (let i = 0; i < iauAllLineIndexPairs.length; i++) {
+        fillStarPosition(data, iauAllLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+      }
+      iauAllLinesPosAttrRef.current.needsUpdate = true;
+    }
+    if (iauZodiacLinesPosAttrRef.current && iauZodiacLineIndexPairs?.length) {
+      const posArr = iauZodiacLinesPosAttrRef.current.array;
+      for (let i = 0; i < iauZodiacLineIndexPairs.length; i++) {
+        fillStarPosition(data, iauZodiacLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+      }
+      iauZodiacLinesPosAttrRef.current.needsUpdate = true;
+    }
+    if (iauSelectedLinesPosAttrRef.current && iauSelectedLineIndexPairs?.length) {
+      const posArr = iauSelectedLinesPosAttrRef.current.array;
+      for (let i = 0; i < iauSelectedLineIndexPairs.length; i++) {
+        fillStarPosition(data, iauSelectedLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+      }
+      iauSelectedLinesPosAttrRef.current.needsUpdate = true;
+    }
+    if (iauGlowPosAttrRef.current && iauGlowIndicesRef.current?.length) {
+      const posArr = iauGlowPosAttrRef.current.array;
+      const glowIdxs = iauGlowIndicesRef.current;
+      for (let i = 0; i < glowIdxs.length; i++) {
+        fillStarPosition(data, glowIdxs[i], timeOffset, morphNow, posArr, i * 3);
+      }
+      iauGlowPosAttrRef.current.needsUpdate = true;
+    }
+
+    // IAU constellation line opacity
     if (iauAllLinesRef.current?.material) {
-      // Keep lines visible even in zoomed-in (morph > 0.5) views; fade gently
-      const sphereFade = Math.max(0.18, 1 - morphRef.current * 0.9);
       iauAllLinesRef.current.material.opacity = showConstellations
-        ? 0.055 * sphereFade * constellationOpacity
+        ? 0.055 * constellationOpacity
         : 0;
     }
     if (iauSelectedLinesRef.current?.material) {
-      // Selected constellation: gold lines, always visible when selected (no sphereFade)
       iauSelectedLinesRef.current.material.opacity = selectedIauConstellationId
         ? 0.75 * constellationOpacity
         : 0;
     }
-    // Zodiac lines: amber, always show when showConstellations enabled
     if (iauZodiacLinesRef.current?.material) {
-      const sphereFade = Math.max(0.2, 1 - morphRef.current * 0.9);
-      const targetOpacity = showConstellations
-        ? (highlightAllZodiac ? 0.38 : 0.12) * sphereFade * constellationOpacity
+      iauZodiacLinesRef.current.material.opacity = showConstellations
+        ? (highlightAllZodiac ? 0.38 : 0.12) * constellationOpacity
         : 0;
-      iauZodiacLinesRef.current.material.opacity = targetOpacity;
     }
     // Ecliptic ring: animated pulse when highlighting zodiac
     if (iauEclipticRingRef.current?.material) {

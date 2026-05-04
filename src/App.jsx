@@ -1442,6 +1442,9 @@ const StarScene = memo(function StarScene({
   iauAllLineBuffer,
   iauSelectedLineBuffer,
   iauZodiacLineBuffer,
+  iauAllLineIndexPairs,
+  iauSelectedLineIndexPairs,
+  iauZodiacLineIndexPairs,
   selectedIauConstellationId,
   highlightAllZodiac,
   onRequestCameraPose,
@@ -1497,6 +1500,9 @@ const StarScene = memo(function StarScene({
           iauAllLineBuffer={iauAllLineBuffer}
           iauSelectedLineBuffer={iauSelectedLineBuffer}
           iauZodiacLineBuffer={iauZodiacLineBuffer}
+          iauAllLineIndexPairs={iauAllLineIndexPairs}
+          iauSelectedLineIndexPairs={iauSelectedLineIndexPairs}
+          iauZodiacLineIndexPairs={iauZodiacLineIndexPairs}
           selectedIauConstellationId={selectedIauConstellationId}
           highlightAllZodiac={highlightAllZodiac}
           onRequestCameraPose={onRequestCameraPose}
@@ -1509,6 +1515,63 @@ const StarScene = memo(function StarScene({
     </Canvas>
   );
 });
+
+// Build endpoint-to-star-index lookup for dynamic IAU line morphing
+function buildIauStarIndexMap(data) {
+  if (!data?.count) return null;
+  const n = data.count;
+  const sortedByRa = new Int32Array(n);
+  for (let i = 0; i < n; i++) sortedByRa[i] = i;
+  sortedByRa.sort((a, b) => data.raRads[a] - data.raRads[b]);
+  const sortedRaVals = new Float64Array(n);
+  for (let i = 0; i < n; i++) sortedRaVals[i] = data.raRads[sortedByRa[i]];
+  const starXYZ = new Float64Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const ra = data.raRads[i], dec = data.decRads[i];
+    starXYZ[i * 3]     = Math.cos(dec) * Math.cos(ra);
+    starXYZ[i * 3 + 1] = Math.cos(dec) * Math.sin(ra);
+    starXYZ[i * 3 + 2] = Math.sin(dec);
+  }
+  const map = new Map();
+  const findStar = (x, y, z) => {
+    const ra = Math.atan2(y, x);
+    const raNorm = ra < 0 ? ra + 2 * Math.PI : ra;
+    const raWindow = 0.15;
+    let lo = 0, hi = n;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (sortedRaVals[mid] < raNorm - raWindow) lo = mid + 1; else hi = mid; }
+    const start = lo;
+    lo = 0; hi = n;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (sortedRaVals[mid] <= raNorm + raWindow) lo = mid + 1; else hi = mid; }
+    const end = lo;
+    let bestIdx = -1, bestDot = 0.9998;
+    for (let si = start; si < end; si++) {
+      const si2 = sortedByRa[si];
+      const dot = x * starXYZ[si2 * 3] + y * starXYZ[si2 * 3 + 1] + z * starXYZ[si2 * 3 + 2];
+      if (dot > bestDot) { bestDot = dot; bestIdx = si2; }
+    }
+    return bestIdx;
+  };
+  for (const segs of Object.values(IAU_LINES_BY_ID)) {
+    for (let i = 0; i < segs.length; i += 3) {
+      const x = segs[i], y = segs[i + 1], z = segs[i + 2];
+      const key = `${Math.round(x * 10000)},${Math.round(y * 10000)},${Math.round(z * 10000)}`;
+      if (!map.has(key)) map.set(key, findStar(x, y, z));
+    }
+  }
+  return map;
+}
+
+function buildEndpointIndices(segsFlat, iauStarIndexMap) {
+  if (!segsFlat?.length || !iauStarIndexMap) return null;
+  const count = segsFlat.length / 3;
+  const indices = new Int32Array(count);
+  for (let i = 0; i < count; i++) {
+    const x = segsFlat[i * 3], y = segsFlat[i * 3 + 1], z = segsFlat[i * 3 + 2];
+    const key = `${Math.round(x * 10000)},${Math.round(y * 10000)},${Math.round(z * 10000)}`;
+    indices[i] = iauStarIndexMap.get(key) ?? -1;
+  }
+  return indices;
+}
 
 // ─── App ──────────────────────────────────────────────────────────────────────
 export default function App() {
@@ -1934,6 +1997,34 @@ export default function App() {
     return buf;
   }, []);
 
+  // Star index maps for dynamic IAU line morphing (positions follow stars at all depths)
+  const iauStarIndexMap = useMemo(() => buildIauStarIndexMap(data), [data]);
+
+  const iauAllLineIndexPairs = useMemo(() => {
+    if (!iauStarIndexMap) return null;
+    const all = [];
+    for (const segs of Object.values(IAU_LINES_BY_ID)) {
+      for (let i = 0; i < segs.length; i++) all.push(segs[i]);
+    }
+    return buildEndpointIndices(all, iauStarIndexMap);
+  }, [iauStarIndexMap]);
+
+  const iauSelectedLineIndexPairs = useMemo(() => {
+    if (!iauStarIndexMap || !selectedIauConstellationId) return null;
+    const segs = IAU_LINES_BY_ID[selectedIauConstellationId];
+    return buildEndpointIndices(segs, iauStarIndexMap);
+  }, [iauStarIndexMap, selectedIauConstellationId]);
+
+  const iauZodiacLineIndexPairs = useMemo(() => {
+    if (!iauStarIndexMap) return null;
+    const all = [];
+    for (const id of ZODIAC_CONSTELLATIONS.map((c) => c.id)) {
+      const segs = IAU_LINES_BY_ID[id];
+      if (segs?.length) for (let i = 0; i < segs.length; i++) all.push(segs[i]);
+    }
+    return all.length ? buildEndpointIndices(all, iauStarIndexMap) : null;
+  }, [iauStarIndexMap]);
+
   const observationSummary = useMemo(() => {
     const entries = observationLog.length;
     if (entries === 0) return { entries: 0, streakDays: 0 };
@@ -2346,6 +2437,9 @@ export default function App() {
           iauAllLineBuffer={iauAllLineBuffer}
           iauSelectedLineBuffer={iauSelectedLineBuffer}
           iauZodiacLineBuffer={iauZodiacLineBuffer}
+          iauAllLineIndexPairs={iauAllLineIndexPairs}
+          iauSelectedLineIndexPairs={iauSelectedLineIndexPairs}
+          iauZodiacLineIndexPairs={iauZodiacLineIndexPairs}
           selectedIauConstellationId={selectedIauConstellationId}
           highlightAllZodiac={highlightAllZodiac}
           onRequestCameraPose={setRequestedCameraPose}

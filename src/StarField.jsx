@@ -69,6 +69,23 @@ function fillStarPosition(data, idx, timeOffset, morph, arr, off) {
   arr[off] = x * radius; arr[off + 1] = y * radius; arr[off + 2] = z * radius;
 }
 
+// Like fillStarPosition but clamps the output radius to stay inside the viewing frustum.
+// Camera is at world z=760; group scale=500 → camera at 1.52 group units. Stars at
+// morph>0 can reach r=15 group units (7500 world), going behind the camera when the
+// constellation is in view. Clamping to 1.45 keeps everything in front while still
+// following the star's angular position (and partial depth) through the morph.
+const _IAU_LINE_MAX_R = 1.45;
+const _IAU_LINE_MAX_R2 = _IAU_LINE_MAX_R * _IAU_LINE_MAX_R;
+function fillStarPositionClamped(data, idx, timeOffset, morph, arr, off) {
+  fillStarPosition(data, idx, timeOffset, morph, arr, off);
+  const x = arr[off], y = arr[off + 1], z = arr[off + 2];
+  const len2 = x * x + y * y + z * z;
+  if (len2 > _IAU_LINE_MAX_R2) {
+    const s = _IAU_LINE_MAX_R / Math.sqrt(len2);
+    arr[off] = x * s; arr[off + 1] = y * s; arr[off + 2] = z * s;
+  }
+}
+
 // ─── Shaders ──────────────────────────────────────────────────────────────────
 const vertexShader = /* glsl */ `
   precision highp float;
@@ -671,27 +688,27 @@ export function StarField({
 
     // IAU constellation line dynamic position updates (follow stars through morph)
     const morphNow = morphRef.current;
-    // Lines stay at sphere-mode (morph=0) coords so they remain visible at all view depths.
-    // The camera is at radius 760; stars morph outward past that, so morphing lines would
-    // put them behind the camera. Glow markers (below) follow the actual 3D star positions.
+    // Use fillStarPositionClamped: follows the star's angular position and partial depth
+    // at the current morph, but clamps the radius to stay inside the camera frustum
+    // (camera at world z=760 = 1.52 group units; clamp at 1.45).
     if (iauAllLinesPosAttrRef.current && iauAllLineIndexPairs?.length) {
       const posArr = iauAllLinesPosAttrRef.current.array;
       for (let i = 0; i < iauAllLineIndexPairs.length; i++) {
-        fillStarPosition(data, iauAllLineIndexPairs[i], timeOffset, 0, posArr, i * 3);
+        fillStarPositionClamped(data, iauAllLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauAllLinesPosAttrRef.current.needsUpdate = true;
     }
     if (iauZodiacLinesPosAttrRef.current && iauZodiacLineIndexPairs?.length) {
       const posArr = iauZodiacLinesPosAttrRef.current.array;
       for (let i = 0; i < iauZodiacLineIndexPairs.length; i++) {
-        fillStarPosition(data, iauZodiacLineIndexPairs[i], timeOffset, 0, posArr, i * 3);
+        fillStarPositionClamped(data, iauZodiacLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauZodiacLinesPosAttrRef.current.needsUpdate = true;
     }
     if (iauSelectedLinesPosAttrRef.current && iauSelectedLineIndexPairs?.length) {
       const posArr = iauSelectedLinesPosAttrRef.current.array;
       for (let i = 0; i < iauSelectedLineIndexPairs.length; i++) {
-        fillStarPosition(data, iauSelectedLineIndexPairs[i], timeOffset, 0, posArr, i * 3);
+        fillStarPositionClamped(data, iauSelectedLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauSelectedLinesPosAttrRef.current.needsUpdate = true;
     }
@@ -699,7 +716,7 @@ export function StarField({
       const posArr = iauGlowPosAttrRef.current.array;
       const glowIdxs = iauGlowIndicesRef.current;
       for (let i = 0; i < glowIdxs.length; i++) {
-        fillStarPosition(data, glowIdxs[i], timeOffset, morphNow, posArr, i * 3);
+        fillStarPositionClamped(data, glowIdxs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauGlowPosAttrRef.current.needsUpdate = true;
     }

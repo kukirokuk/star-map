@@ -108,6 +108,15 @@ export const IAU_FAMILIES = Array.from(
   new Set(IAU_CONSTELLATIONS.map((entry) => entry.family))
 ).sort();
 
+const ZODIAC_SYMBOL_MAP = {
+  ari: '♈', tau: '♉', gem: '♊', cnc: '♋', leo: '♌', vir: '♍',
+  lib: '♎', sco: '♏', oph: '⛎', sgr: '♐', cap: '♑', aqr: '♒', psc: '♓',
+};
+
+export const ZODIAC_CONSTELLATIONS = IAU_CONSTELLATIONS
+  .filter((c) => c.zodiac)
+  .map((c) => ({ ...c, symbol: ZODIAC_SYMBOL_MAP[c.id] ?? '✦' }));
+
 export const IAU_CONSTELLATION_FACTS = {
   officialCount: 88,
   recognizedBy: 'International Astronomical Union (IAU)',

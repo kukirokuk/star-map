@@ -194,7 +194,9 @@ export function StarField({
   temperatureMaxK = 14000,
   iauAllLineBuffer = null,
   iauSelectedLineBuffer = null,
+  iauZodiacLineBuffer = null,
   selectedIauConstellationId = null,
+  highlightAllZodiac = false,
   onRequestCameraPose = null,
 }) {
   const groupRef = useRef();
@@ -239,6 +241,9 @@ export function StarField({
   const pointerDownClientRef = useRef({ x: 0, y: 0 });
   const iauAllLinesRef = useRef();
   const iauSelectedLinesRef = useRef();
+  const iauZodiacLinesRef = useRef();
+  const iauEclipticRingRef = useRef();
+  const iauSelectedStarGlowRef = useRef();
   const derivedConstellationModel = useMemo(
     () => constellationModel ?? buildConstellationModel(data),
     [constellationModel, data]
@@ -286,6 +291,18 @@ export function StarField({
     geo.attributes.position.needsUpdate = true;
   }, [iauAllLineBuffer]);
 
+  // Update zodiac-only line buffer
+  useEffect(() => {
+    if (!iauZodiacLinesRef.current) return;
+    const geo = iauZodiacLinesRef.current.geometry;
+    if (iauZodiacLineBuffer?.length) {
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(iauZodiacLineBuffer), 3));
+    } else {
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+    }
+    if (geo.attributes.position) geo.attributes.position.needsUpdate = true;
+  }, [iauZodiacLineBuffer]);
+
   // Update selected IAU constellation line positions when selection changes
   useEffect(() => {
     if (!iauSelectedLinesRef.current) return;
@@ -319,6 +336,28 @@ export function StarField({
     const wz = -cx * Math.sin(theta) + cz * Math.cos(theta);
     onRequestCameraPose({ position: [wx * 760, wy * 760, wz * 760], target: [0, 0, 0] });
   }, [iauSelectedLineBuffer, onRequestCameraPose]);
+
+  // Extract star glow positions from selected constellation endpoints (deduplicated)
+  useEffect(() => {
+    if (!iauSelectedStarGlowRef.current) return;
+    const geo = iauSelectedStarGlowRef.current.geometry;
+    if (!iauSelectedLineBuffer?.length) {
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
+      if (geo.attributes.position) geo.attributes.position.needsUpdate = true;
+      return;
+    }
+    const seen = new Set();
+    const pts = [];
+    for (let i = 0; i < iauSelectedLineBuffer.length; i += 3) {
+      const key = `${Math.round(iauSelectedLineBuffer[i] * 1000)},${Math.round(iauSelectedLineBuffer[i + 1] * 1000)},${Math.round(iauSelectedLineBuffer[i + 2] * 1000)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        pts.push(iauSelectedLineBuffer[i], iauSelectedLineBuffer[i + 1], iauSelectedLineBuffer[i + 2]);
+      }
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts), 3));
+    geo.attributes.position.needsUpdate = true;
+  }, [iauSelectedLineBuffer]);
 
   useEffect(() => {
     selectionProgressRef.current = 0;
@@ -460,6 +499,20 @@ export function StarField({
   // Rotation ref for sphere mesh
   const rotRef = useRef(0);
 
+  // Ecliptic ring geometry: great circle at 23.44° inclination (symbolic ecliptic)
+  const eclipticPoints = useMemo(() => {
+    const N = 128;
+    const eps = 23.44 * (Math.PI / 180);
+    const arr = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      const t = (i / N) * Math.PI * 2;
+      arr[i * 3 + 0] = Math.cos(t);
+      arr[i * 3 + 1] = -Math.sin(t) * Math.sin(eps);
+      arr[i * 3 + 2] = Math.sin(t) * Math.cos(eps);
+    }
+    return arr;
+  }, []);
+
   useFrame((state) => {
     morphRef.current += (morphTargetRef.current - morphRef.current) * 0.12;
     if (materialRef.current) {
@@ -545,17 +598,44 @@ export function StarField({
 
     // IAU constellation line opacity (static positions, only opacity animated)
     if (iauAllLinesRef.current?.material) {
-      const sphereFade = Math.max(0, 1 - morphRef.current * 2);
+      // Keep lines visible even in zoomed-in (morph > 0.5) views; fade gently
+      const sphereFade = Math.max(0.18, 1 - morphRef.current * 0.9);
       iauAllLinesRef.current.material.opacity = showConstellations
         ? 0.055 * sphereFade * constellationOpacity
         : 0;
     }
     if (iauSelectedLinesRef.current?.material) {
-      const sphereFade = Math.max(0, 1 - morphRef.current * 1.5);
-      const newOpacity = selectedIauConstellationId
-        ? 0.55 * sphereFade * constellationOpacity
+      // Selected constellation: gold lines, always visible when selected (no sphereFade)
+      iauSelectedLinesRef.current.material.opacity = selectedIauConstellationId
+        ? 0.75 * constellationOpacity
         : 0;
-      iauSelectedLinesRef.current.material.opacity = newOpacity;
+    }
+    // Zodiac lines: amber, always show when showConstellations enabled
+    if (iauZodiacLinesRef.current?.material) {
+      const sphereFade = Math.max(0.2, 1 - morphRef.current * 0.9);
+      const targetOpacity = showConstellations
+        ? (highlightAllZodiac ? 0.38 : 0.12) * sphereFade * constellationOpacity
+        : 0;
+      iauZodiacLinesRef.current.material.opacity = targetOpacity;
+    }
+    // Ecliptic ring: animated pulse when highlighting zodiac
+    if (iauEclipticRingRef.current?.material) {
+      const t = state.clock.elapsedTime;
+      const pulse = highlightAllZodiac ? (0.55 + 0.45 * Math.sin(t * 1.8)) : 0;
+      iauEclipticRingRef.current.material.opacity = showConstellations
+        ? pulse * 0.4 * constellationOpacity
+        : 0;
+    }
+    // Star glow for selected constellation: golden pulsing points
+    if (iauSelectedStarGlowRef.current?.material) {
+      const t = state.clock.elapsedTime;
+      const pulse = selectedIauConstellationId
+        ? (0.55 + 0.45 * Math.sin(t * 2.8)) * constellationOpacity
+        : 0;
+      iauSelectedStarGlowRef.current.material.opacity = pulse;
+      if (iauSelectedStarGlowRef.current.material.size !== undefined) {
+        iauSelectedStarGlowRef.current.material.size = 10 + 4 * Math.sin(t * 2.8);
+      }
     }
 
     if (hoverRingRef.current) {
@@ -931,17 +1011,57 @@ export function StarField({
         />
       </lineSegments>
 
-      {/* IAU selected constellation highlight */}
+      {/* IAU selected constellation highlight — gold lines, no sphereFade */}
       <lineSegments ref={iauSelectedLinesRef} renderOrder={4}>
         <bufferGeometry />
         <lineBasicMaterial
-          color="#88aaff"
+          color="#f0c060"
           transparent
           opacity={0}
           depthWrite={false}
           blending={THREE.AdditiveBlending}
         />
       </lineSegments>
+
+      {/* IAU zodiac constellation lines — amber, distinct from regular lines */}
+      <lineSegments ref={iauZodiacLinesRef} renderOrder={2}>
+        <bufferGeometry />
+        <lineBasicMaterial
+          color="#c87020"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </lineSegments>
+
+      {/* Ecliptic ring — symbolic zodiac orbit band at 23.44° inclination */}
+      <lineLoop ref={iauEclipticRingRef} renderOrder={2}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[eclipticPoints, 3]} />
+        </bufferGeometry>
+        <lineBasicMaterial
+          color="#c87020"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </lineLoop>
+
+      {/* Star glow points for selected constellation — pulsing gold dots */}
+      <points ref={iauSelectedStarGlowRef} renderOrder={6}>
+        <bufferGeometry />
+        <pointsMaterial
+          color="#f0c060"
+          size={12}
+          sizeAttenuation={false}
+          transparent
+          opacity={0}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </points>
 
       {selectedStarIndex != null && (
         <>

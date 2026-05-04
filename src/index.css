@@ -1140,6 +1140,149 @@ details.control-group:not([open]) > summary.control-label::after {
   transform: rotate(0deg);
 }
 
+/* ── FIND tab redesign ── */
+.find-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid rgba(130, 160, 255, 0.12);
+}
+.find-section:last-child { border-bottom: none; }
+
+.find-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.find-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(196, 215, 255, 0.85);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.find-count {
+  font-size: 11px;
+  color: rgba(150, 175, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Zodiac chip grid */
+.zodiac-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.zodiac-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 2px 4px;
+  border-radius: 6px;
+  border: 1px solid rgba(200, 112, 32, 0.25);
+  background: rgba(200, 112, 32, 0.06);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}
+.zodiac-chip:hover {
+  background: rgba(200, 112, 32, 0.16);
+  border-color: rgba(200, 112, 32, 0.55);
+}
+.zodiac-chip.active {
+  background: rgba(200, 112, 32, 0.28);
+  border-color: #c87020;
+  box-shadow: 0 0 6px rgba(200, 112, 32, 0.4);
+  transform: scale(1.05);
+}
+
+.zodiac-symbol {
+  font-size: 15px;
+  line-height: 1;
+  color: #e8a050;
+}
+.zodiac-chip.active .zodiac-symbol { color: #f0c060; }
+
+.zodiac-abbr {
+  font-size: 9px;
+  color: rgba(200, 180, 140, 0.75);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* Highlight-all zodiac button */
+.highlight-all-btn {
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 20px;
+  border: 1px solid rgba(200, 112, 32, 0.35);
+  background: rgba(200, 112, 32, 0.08);
+  color: rgba(200, 160, 80, 0.9);
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+.highlight-all-btn:hover {
+  background: rgba(200, 112, 32, 0.2);
+  border-color: rgba(200, 112, 32, 0.6);
+}
+.highlight-all-btn.active {
+  background: rgba(200, 112, 32, 0.28);
+  border-color: #c87020;
+  color: #f0c060;
+  box-shadow: 0 0 8px rgba(200, 112, 32, 0.35);
+}
+
+/* Hemisphere filter chips */
+.hem-chips {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.hem-chip {
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 20px;
+  border: 1px solid rgba(130, 160, 255, 0.25);
+  background: rgba(130, 160, 255, 0.07);
+  color: rgba(180, 200, 255, 0.8);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.hem-chip:hover {
+  background: rgba(130, 160, 255, 0.18);
+  border-color: rgba(130, 160, 255, 0.5);
+}
+.hem-chip.active {
+  background: rgba(100, 140, 255, 0.22);
+  border-color: rgba(140, 170, 255, 0.7);
+  color: #c8d8ff;
+}
+.hem-chip.zodiac-toggle.active {
+  background: rgba(200, 112, 32, 0.22);
+  border-color: rgba(200, 130, 50, 0.7);
+  color: #e8a050;
+}
+
+/* Zodiac indicator dot in constellation list */
+.zodiac-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c87020;
+  margin-right: 5px;
+  vertical-align: middle;
+  flex-shrink: 0;
+  box-shadow: 0 0 3px rgba(200, 112, 32, 0.6);
+}
+
 @media (max-width: 920px) {
   .control-panel {
     width: min(94vw, 430px);

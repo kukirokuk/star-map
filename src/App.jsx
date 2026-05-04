@@ -15,7 +15,7 @@ import { StarField } from './StarField';
 import { CameraController } from './CameraController';
 import { getStarColorRGB, rgbToCss } from './starColor';
 import { buildConstellationModel } from './constellations';
-import { IAU_CONSTELLATIONS, IAU_CONSTELLATION_FACTS, IAU_FAMILIES } from './iauConstellations';
+import { IAU_CONSTELLATIONS, IAU_CONSTELLATION_FACTS, IAU_FAMILIES, ZODIAC_CONSTELLATIONS } from './iauConstellations';
 import { IAU_LINES_BY_ID } from './iauConstellationLines';
 
 const SceneBloom = lazy(() => import('./SceneBloom'));
@@ -709,6 +709,8 @@ function ControlPanel({
   iauResults,
   selectedIauConstellation,
   onSelectIauConstellation,
+  highlightAllZodiac,
+  setHighlightAllZodiac,
 }) {
   const [activeTab, setActiveTab] = useState('explore');
   const timeYears = Math.round(timeOffset);
@@ -1071,99 +1073,117 @@ function ControlPanel({
         {/* ── Find ──────────────────────────────────────────────── */}
         {activeTab === 'find' && (
           <>
-            <div className="tab-section">
-              <div className="tab-section-title">Search</div>
+            {/* ── Search ── */}
+            <div className="find-section">
               <input
                 className="search-input"
                 type="text"
                 value={searchQuery}
-                placeholder="Star or constellation…"
+                placeholder="Search star or constellation…"
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
-              <ul className="search-results">
-                {searchResults.slice(0, 6).map((result) => (
-                  <li key={`${result.type}-${result.id}`}>
-                    <button
-                      className="search-result-btn"
-                      onClick={() => onSelectSearchResult(result)}
-                    >
-                      <span>{result.label}</span>
-                      <small>
-                        {result.type === 'star' ? 'Star'
-                          : result.type === 'iau-constellation' ? 'IAU' : 'Constellation'}
-                      </small>
-                    </button>
-                  </li>
-                ))}
-                {searchQuery.trim().length >= 2 && searchResults.length === 0 && (
-                  <li className="notable-empty">No match in catalog.</li>
-                )}
-              </ul>
+              {searchResults.length > 0 && (
+                <ul className="search-results">
+                  {searchResults.slice(0, 6).map((result) => (
+                    <li key={`${result.type}-${result.id}`}>
+                      <button
+                        className="search-result-btn"
+                        onClick={() => onSelectSearchResult(result)}
+                      >
+                        <span>{result.label}</span>
+                        <small>
+                          {result.type === 'star' ? '★ Star'
+                            : result.type === 'iau-constellation' ? '⬡ IAU' : '◎ Group'}
+                        </small>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {searchQuery.trim().length >= 2 && searchResults.length === 0 && (
+                <div className="notable-empty">No match in catalog.</div>
+              )}
             </div>
 
-            <details className="control-group">
-              <summary className="control-label">IAU Constellations (88)</summary>
-              <div className="control-help">{IAU_CONSTELLATION_FACTS.note}</div>
+            {/* ── Zodiac ── */}
+            <div className="find-section">
+              <div className="find-section-header">
+                <span className="find-section-title">♈ Zodiac Belt</span>
+                <button
+                  className={`highlight-all-btn${highlightAllZodiac ? ' active' : ''}`}
+                  onClick={() => setHighlightAllZodiac(!highlightAllZodiac)}
+                  title="Highlight all zodiac constellation lines + ecliptic ring"
+                >
+                  {highlightAllZodiac ? 'Ring on' : 'Show ring'}
+                </button>
+              </div>
+              <div className="zodiac-grid">
+                {ZODIAC_CONSTELLATIONS.map((c) => (
+                  <button
+                    key={c.id}
+                    className={`zodiac-chip${selectedIauConstellation?.id === c.id ? ' active' : ''}`}
+                    onClick={() => onSelectIauConstellation(c)}
+                    title={c.name}
+                  >
+                    <span className="zodiac-symbol">{c.symbol}</span>
+                    <span className="zodiac-abbr">{c.abbr}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* ── All Constellations ── */}
+            <div className="find-section">
+              <div className="find-section-header">
+                <span className="find-section-title">⬡ Constellations</span>
+                <span className="find-count">{iauResults.length}</span>
+              </div>
+              <div className="hem-chips">
+                {[['all','All'],['north','N'],['south','S'],['equatorial','Eq']].map(([v,l]) => (
+                  <button
+                    key={v}
+                    className={`hem-chip${iauHemisphere === v ? ' active' : ''}`}
+                    onClick={() => setIauHemisphere(v)}
+                  >{l}</button>
+                ))}
+                <button
+                  className={`hem-chip zodiac-toggle${iauOnlyZodiac ? ' active' : ''}`}
+                  onClick={() => setIauOnlyZodiac(!iauOnlyZodiac)}
+                >♈</button>
+              </div>
               <input
                 className="search-input"
                 type="text"
                 value={iauQuery}
-                placeholder="Search official constellation…"
+                placeholder="Filter by name…"
                 onChange={(e) => setIauQuery(e.target.value)}
               />
-              <div className="mini-control">
-                <span>Hemisphere</span>
-                <select className="mini-select" value={iauHemisphere}
-                  onChange={(e) => setIauHemisphere(e.target.value)}>
-                  <option value="all">All</option>
-                  <option value="north">Northern</option>
-                  <option value="south">Southern</option>
-                  <option value="equatorial">Equatorial</option>
-                </select>
-              </div>
-              <div className="mini-control">
-                <span>Family</span>
-                <select className="mini-select" value={iauFamily}
-                  onChange={(e) => setIauFamily(e.target.value)}>
-                  <option value="all">All families</option>
-                  {IAU_FAMILIES.map((family) => (
-                    <option key={family} value={family}>{family}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="toggle-row">
-                <button className={`toggle-btn ${iauOnlyZodiac ? 'active' : ''}`}
-                  onClick={() => setIauOnlyZodiac(true)}>Zodiac only</button>
-                <button className={`toggle-btn ${!iauOnlyZodiac ? 'active' : ''}`}
-                  onClick={() => setIauOnlyZodiac(false)}>All</button>
-              </div>
               <ul className="search-results iau-result-list">
                 {iauResults.map((entry) => (
                   <li key={entry.id}>
                     <button
-                      className={`search-result-btn ${
-                        selectedIauConstellation?.id === entry.id ? 'active' : ''
-                      }`}
+                      className={`search-result-btn${selectedIauConstellation?.id === entry.id ? ' active' : ''}`}
                       onClick={() => onSelectIauConstellation(entry)}
                     >
-                      <span>{entry.name}</span>
-                      <small>{entry.abbr} · {entry.family}</small>
+                      <span>
+                        {entry.zodiac && <span className="zodiac-dot" />}
+                        {entry.name}
+                      </span>
+                      <small>{entry.abbr}</small>
                     </button>
                   </li>
                 ))}
                 {iauResults.length === 0 && (
-                  <li className="notable-empty">No constellation matches filters.</li>
+                  <li className="notable-empty">No constellations match.</li>
                 )}
               </ul>
-            </details>
+            </div>
 
+            {/* ── Saved ── */}
             <details className="control-group">
-              <summary className="control-label">Observation log</summary>
-              <div className="status-badge" style={{ marginTop: 6 }}>
-                <span className="status-chip">{favoritesCount} saved</span>
-                <span className="status-chip">{observationSummary.entries} visits</span>
-                <span className="status-chip">{observationSummary.streakDays}d streak</span>
-              </div>
+              <summary className="control-label">
+                Saved · <small>{observationSummary.streakDays}d streak</small>
+              </summary>
               <ul className="search-results">
                 {favoriteItems.slice(0, 5).map((result) => (
                   <li key={`favorite-${result.type}-${result.id}`}>
@@ -1172,7 +1192,7 @@ function ControlPanel({
                       onClick={() => onSelectSearchResult(result)}
                     >
                       <span>{result.label}</span>
-                      <small>Saved {result.type}</small>
+                      <small>★ saved</small>
                     </button>
                   </li>
                 ))}
@@ -1421,7 +1441,9 @@ const StarScene = memo(function StarScene({
   temperatureMaxK,
   iauAllLineBuffer,
   iauSelectedLineBuffer,
+  iauZodiacLineBuffer,
   selectedIauConstellationId,
+  highlightAllZodiac,
   onRequestCameraPose,
 }) {
   return (
@@ -1474,7 +1496,9 @@ const StarScene = memo(function StarScene({
           temperatureMaxK={temperatureMaxK}
           iauAllLineBuffer={iauAllLineBuffer}
           iauSelectedLineBuffer={iauSelectedLineBuffer}
+          iauZodiacLineBuffer={iauZodiacLineBuffer}
           selectedIauConstellationId={selectedIauConstellationId}
+          highlightAllZodiac={highlightAllZodiac}
           onRequestCameraPose={onRequestCameraPose}
         />
       )}
@@ -1531,6 +1555,7 @@ export default function App() {
   const [iauHemisphere, setIauHemisphere] = useState('all');
   const [iauFamily, setIauFamily] = useState('all');
   const [iauOnlyZodiac, setIauOnlyZodiac] = useState(false);
+  const [highlightAllZodiac, setHighlightAllZodiac] = useState(false);
   const [distanceSliderReversed, setDistanceSliderReversed] = useState(
     Boolean(presetSettings.distanceSliderReversed)
   );
@@ -1892,6 +1917,22 @@ export default function App() {
     if (!segs?.length) return null;
     return new Float32Array(segs);
   }, [selectedIauConstellationId]);
+
+  // Zodiac-only line buffer: all 13 zodiac constellation lines in one array
+  const iauZodiacLineBuffer = useMemo(() => {
+    const zodiacIds = ZODIAC_CONSTELLATIONS.map((c) => c.id);
+    const chunks = [];
+    for (const id of zodiacIds) {
+      const segs = IAU_LINES_BY_ID[id];
+      if (segs?.length) chunks.push(segs);
+    }
+    if (!chunks.length) return null;
+    const total = chunks.reduce((acc, c) => acc + c.length, 0);
+    const buf = new Float32Array(total);
+    let off = 0;
+    for (const c of chunks) { buf.set(c, off); off += c.length; }
+    return buf;
+  }, []);
 
   const observationSummary = useMemo(() => {
     const entries = observationLog.length;
@@ -2304,7 +2345,9 @@ export default function App() {
           temperatureMaxK={temperatureMaxK}
           iauAllLineBuffer={iauAllLineBuffer}
           iauSelectedLineBuffer={iauSelectedLineBuffer}
+          iauZodiacLineBuffer={iauZodiacLineBuffer}
           selectedIauConstellationId={selectedIauConstellationId}
+          highlightAllZodiac={highlightAllZodiac}
           onRequestCameraPose={setRequestedCameraPose}
         />
       )}
@@ -2358,6 +2401,8 @@ export default function App() {
           iauResults={iauResults}
           selectedIauConstellation={selectedIauConstellation}
           onSelectIauConstellation={handleSelectIauConstellation}
+          highlightAllZodiac={highlightAllZodiac}
+          setHighlightAllZodiac={setHighlightAllZodiac}
         />
       )}
 

@@ -671,24 +671,27 @@ export function StarField({
 
     // IAU constellation line dynamic position updates (follow stars through morph)
     const morphNow = morphRef.current;
+    // Lines stay at sphere-mode (morph=0) coords so they remain visible at all view depths.
+    // The camera is at radius 760; stars morph outward past that, so morphing lines would
+    // put them behind the camera. Glow markers (below) follow the actual 3D star positions.
     if (iauAllLinesPosAttrRef.current && iauAllLineIndexPairs?.length) {
       const posArr = iauAllLinesPosAttrRef.current.array;
       for (let i = 0; i < iauAllLineIndexPairs.length; i++) {
-        fillStarPosition(data, iauAllLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+        fillStarPosition(data, iauAllLineIndexPairs[i], timeOffset, 0, posArr, i * 3);
       }
       iauAllLinesPosAttrRef.current.needsUpdate = true;
     }
     if (iauZodiacLinesPosAttrRef.current && iauZodiacLineIndexPairs?.length) {
       const posArr = iauZodiacLinesPosAttrRef.current.array;
       for (let i = 0; i < iauZodiacLineIndexPairs.length; i++) {
-        fillStarPosition(data, iauZodiacLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+        fillStarPosition(data, iauZodiacLineIndexPairs[i], timeOffset, 0, posArr, i * 3);
       }
       iauZodiacLinesPosAttrRef.current.needsUpdate = true;
     }
     if (iauSelectedLinesPosAttrRef.current && iauSelectedLineIndexPairs?.length) {
       const posArr = iauSelectedLinesPosAttrRef.current.array;
       for (let i = 0; i < iauSelectedLineIndexPairs.length; i++) {
-        fillStarPosition(data, iauSelectedLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+        fillStarPosition(data, iauSelectedLineIndexPairs[i], timeOffset, 0, posArr, i * 3);
       }
       iauSelectedLinesPosAttrRef.current.needsUpdate = true;
     }

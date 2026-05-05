@@ -20,7 +20,7 @@ import { IAU_LINES_BY_ID } from './iauConstellationLines';
 
 const SceneBloom = lazy(() => import('./SceneBloom'));
 
-function ConstellationEdgeArrow({ ndcX, ndcY, label }) {
+function ConstellationEdgeArrow({ ndcX, ndcY, label, onClick }) {
   // Clamp direction to screen edge rectangle, then position indicator there.
   // ndcX,ndcY: NDC direction toward off-screen constellation (+x right, +y up).
   const margin = 0.06;
@@ -37,7 +37,12 @@ function ConstellationEdgeArrow({ ndcX, ndcY, label }) {
   // atan2(x, y) gives angle from "up" rotating clockwise, which maps to CSS rotate()
   const arrowDeg = Math.atan2(ndcX, ndcY) * (180 / Math.PI);
   return (
-    <div className="constellation-edge-arrow" style={{ left: cssLeft, top: cssTop }}>
+    <div
+      className="constellation-edge-arrow"
+      style={{ left: cssLeft, top: cssTop, cursor: onClick ? 'pointer' : 'default' }}
+      onClick={onClick}
+      title={onClick ? `Click to center ${label}` : undefined}
+    >
       <div className="constellation-edge-arrow-chevron" style={{ transform: `rotate(${arrowDeg}deg)` }}>▲</div>
       <div className="constellation-edge-arrow-label">{label}</div>
     </div>
@@ -2572,6 +2577,20 @@ export default function App() {
           ndcX={constellationOffscreen.ndcX}
           ndcY={constellationOffscreen.ndcY}
           label={selectedIauConstellation.name}
+          onClick={() => {
+            const { worldX, worldY, worldZ } = constellationOffscreen;
+            if (worldX == null) return;
+            const len = Math.sqrt(worldX * worldX + worldY * worldY + worldZ * worldZ) || 1;
+            const camDist = Math.sqrt(
+              cameraPose.position[0] ** 2 +
+              cameraPose.position[1] ** 2 +
+              cameraPose.position[2] ** 2
+            ) || 760;
+            setRequestedCameraPose({
+              position: [(worldX / len) * camDist, (worldY / len) * camDist, (worldZ / len) * camDist],
+              target: [0, 0, 0],
+            });
+          }}
         />
       )}
 

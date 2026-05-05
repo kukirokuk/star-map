@@ -760,7 +760,7 @@ export function StarField({
         const nx = behind ? -v.x : v.x;
         const ny = behind ? -v.y : v.y;
         const onscreen = !behind && Math.abs(nx) < 0.82 && Math.abs(ny) < 0.82;
-        onConstellationOffscreenRef.current(onscreen ? null : { ndcX: nx, ndcY: ny });
+        onConstellationOffscreenRef.current(onscreen ? null : { ndcX: nx, ndcY: ny, worldX: wx, worldY: wy, worldZ: wz });
       } else {
         onConstellationOffscreenRef.current(null);
       }

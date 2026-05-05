@@ -20,6 +20,30 @@ import { IAU_LINES_BY_ID } from './iauConstellationLines';
 
 const SceneBloom = lazy(() => import('./SceneBloom'));
 
+function ConstellationEdgeArrow({ ndcX, ndcY, label }) {
+  // Clamp direction to screen edge rectangle, then position indicator there.
+  // ndcX,ndcY: NDC direction toward off-screen constellation (+x right, +y up).
+  const margin = 0.06;
+  const limit = 1 - margin;
+  const absX = Math.abs(ndcX);
+  const absY = Math.abs(ndcY);
+  const scale = limit / Math.max(absX, absY, 0.001);
+  const ex = Math.max(-limit, Math.min(limit, ndcX * scale));
+  const ey = Math.max(-limit, Math.min(limit, ndcY * scale));
+  // NDC → CSS: +x = right, +y = UP but CSS top increases downward
+  const cssLeft = `${((ex + 1) / 2) * 100}%`;
+  const cssTop = `${((1 - ey) / 2) * 100}%`;
+  // Rotate a triangle to point TOWARD the constellation (from screen center outward)
+  // atan2(x, y) gives angle from "up" rotating clockwise, which maps to CSS rotate()
+  const arrowDeg = Math.atan2(ndcX, ndcY) * (180 / Math.PI);
+  return (
+    <div className="constellation-edge-arrow" style={{ left: cssLeft, top: cssTop }}>
+      <div className="constellation-edge-arrow-chevron" style={{ transform: `rotate(${arrowDeg}deg)` }}>▲</div>
+      <div className="constellation-edge-arrow-label">{label}</div>
+    </div>
+  );
+}
+
 function getWebGLSupport() {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return { supported: true, reason: '' };
@@ -1448,6 +1472,7 @@ const StarScene = memo(function StarScene({
   selectedIauConstellationId,
   highlightAllZodiac,
   onRequestCameraPose,
+  onConstellationOffscreen,
 }) {
   return (
     <Canvas
@@ -1506,6 +1531,7 @@ const StarScene = memo(function StarScene({
           selectedIauConstellationId={selectedIauConstellationId}
           highlightAllZodiac={highlightAllZodiac}
           onRequestCameraPose={onRequestCameraPose}
+          onConstellationOffscreen={onConstellationOffscreen}
         />
       )}
 
@@ -1612,6 +1638,7 @@ export default function App() {
       ? presetSettings.selectedIauConstellationId
       : null
   );
+  const [constellationOffscreen, setConstellationOffscreen] = useState(null);
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [iauQuery, setIauQuery] = useState('');
@@ -2181,6 +2208,7 @@ export default function App() {
   const handleSelectIauConstellation = useCallback((constellation) => {
     if (!constellation) return;
     setSelectedIauConstellationId(constellation.id);
+    setConstellationOffscreen(null);
     setSelectedStar(null);
     setSelectedConstellationId(null);
     registerObservation({
@@ -2190,6 +2218,10 @@ export default function App() {
     });
     // Camera pan is handled in StarField.jsx where rotRef (group Y rotation) is accessible
   }, [registerObservation]);
+
+  const handleConstellationOffscreen = useCallback((info) => {
+    setConstellationOffscreen(info);
+  }, []);
 
   const handleSelectSearchResult = useCallback((result) => {
     if (result.type === 'star' && result.payload) {
@@ -2443,6 +2475,7 @@ export default function App() {
           selectedIauConstellationId={selectedIauConstellationId}
           highlightAllZodiac={highlightAllZodiac}
           onRequestCameraPose={setRequestedCameraPose}
+          onConstellationOffscreen={handleConstellationOffscreen}
         />
       )}
 
@@ -2531,6 +2564,14 @@ export default function App() {
           constellation={selectedIauConstellation}
           onOpenWiki={handleOpenWiki}
           onClearFocus={handleClearFocus}
+        />
+      )}
+
+      {webglStatus.supported && selectedIauConstellation && constellationOffscreen && (
+        <ConstellationEdgeArrow
+          ndcX={constellationOffscreen.ndcX}
+          ndcY={constellationOffscreen.ndcY}
+          label={selectedIauConstellation.name}
         />
       )}
 

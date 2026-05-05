@@ -242,6 +242,7 @@ export function StarField({
   selectedIauConstellationId = null,
   highlightAllZodiac = false,
   onRequestCameraPose = null,
+  onConstellationOffscreen = null,
 }) {
   const groupRef = useRef();
   const pointsRef = useRef();
@@ -293,6 +294,8 @@ export function StarField({
   const iauZodiacLinesPosAttrRef = useRef(null);
   const iauGlowPosAttrRef = useRef(null);
   const iauGlowIndicesRef = useRef(null); // unique star indices for glow points
+  const _edgeArrowVec = useRef(new THREE.Vector3());
+  const onConstellationOffscreenRef = useRef(onConstellationOffscreen);
   const derivedConstellationModel = useMemo(
     () => constellationModel ?? buildConstellationModel(data),
     [constellationModel, data]
@@ -320,6 +323,7 @@ export function StarField({
   useEffect(() => { onHoverRef.current = onHoverStar; }, [onHoverStar]);
   useEffect(() => { onSelectRef.current = onSelectStar; }, [onSelectStar]);
   useEffect(() => { onSelectConstellationRef.current = onSelectConstellation; }, [onSelectConstellation]);
+  useEffect(() => { onConstellationOffscreenRef.current = onConstellationOffscreen; }, [onConstellationOffscreen]);
 
   const pausedRef = useRef(paused);
   useEffect(() => { pausedRef.current = paused; }, [paused]);
@@ -391,28 +395,6 @@ export function StarField({
     }
     if (geo.attributes.position) geo.attributes.position.needsUpdate = true;
   }, [iauSelectedLineIndexPairs, iauSelectedLineBuffer]);
-
-  // Auto-pan camera toward selected IAU constellation centroid (sphere coords work for direction)
-  useEffect(() => {
-    if (!onRequestCameraPose) return;
-    // Use sphere-coord buffer for centroid (direction doesn't change with morph)
-    const buf = iauSelectedLineBuffer;
-    if (!buf?.length) return;
-    let cx = 0, cy = 0, cz = 0;
-    const n = buf.length / 3;
-    for (let i = 0; i < buf.length; i += 3) {
-      cx += buf[i]; cy += buf[i + 1]; cz += buf[i + 2];
-    }
-    cx /= n; cy /= n; cz /= n;
-    const localLen = Math.sqrt(cx * cx + cy * cy + cz * cz);
-    if (!localLen) return;
-    cx /= localLen; cy /= localLen; cz /= localLen;
-    const theta = rotRef.current;
-    const wx = cx * Math.cos(theta) + cz * Math.sin(theta);
-    const wy = cy;
-    const wz = -cx * Math.sin(theta) + cz * Math.cos(theta);
-    onRequestCameraPose({ position: [wx * 760, wy * 760, wz * 760], target: [0, 0, 0] });
-  }, [iauSelectedLineBuffer, onRequestCameraPose]);
 
   // Glow points: deduplicate unique star indices from selected constellation
   useEffect(() => {
@@ -719,6 +701,38 @@ export function StarField({
         fillStarPositionClamped(data, glowIdxs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauGlowPosAttrRef.current.needsUpdate = true;
+    }
+
+    // Edge arrow: project selected constellation centroid to screen, signal callback if off-screen
+    if (onConstellationOffscreenRef.current && selectedIauConstellationId) {
+      const buf = iauSelectedLineBuffer;
+      if (buf?.length) {
+        let cx = 0, cy = 0, cz = 0;
+        const n = buf.length / 3;
+        for (let i = 0; i < buf.length; i += 3) {
+          cx += buf[i]; cy += buf[i + 1]; cz += buf[i + 2];
+        }
+        cx /= n; cy /= n; cz /= n;
+        const len = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1;
+        cx /= len; cy /= len; cz /= len;
+        const theta = rotRef.current;
+        const wx = (cx * Math.cos(theta) + cz * Math.sin(theta)) * 500;
+        const wy = cy * 500;
+        const wz = (-cx * Math.sin(theta) + cz * Math.cos(theta)) * 500;
+        const v = _edgeArrowVec.current;
+        v.set(wx, wy, wz);
+        v.project(state.camera);
+        // z > 1 means behind camera in Three.js NDC; flip x/y to recover direction
+        const behind = v.z > 1;
+        const nx = behind ? -v.x : v.x;
+        const ny = behind ? -v.y : v.y;
+        const onscreen = !behind && Math.abs(nx) < 0.82 && Math.abs(ny) < 0.82;
+        onConstellationOffscreenRef.current(onscreen ? null : { ndcX: nx, ndcY: ny });
+      } else {
+        onConstellationOffscreenRef.current(null);
+      }
+    } else if (onConstellationOffscreenRef.current) {
+      onConstellationOffscreenRef.current(null);
     }
 
     // IAU constellation line opacity
@@ -1119,7 +1133,7 @@ export function StarField({
       </mesh>
 
       {/* IAU official constellation lines (all 88, dim background layer) */}
-      <lineSegments ref={iauAllLinesRef} renderOrder={1}>
+      <lineSegments ref={iauAllLinesRef} renderOrder={1} frustumCulled={false}>
         <bufferGeometry />
         <lineBasicMaterial
           color="#3355aa"
@@ -1131,19 +1145,20 @@ export function StarField({
       </lineSegments>
 
       {/* IAU selected constellation highlight — gold lines, no sphereFade */}
-      <lineSegments ref={iauSelectedLinesRef} renderOrder={4}>
+      <lineSegments ref={iauSelectedLinesRef} renderOrder={4} frustumCulled={false}>
         <bufferGeometry />
         <lineBasicMaterial
           color="#f0c060"
           transparent
           opacity={0}
           depthWrite={false}
+          depthTest={false}
           blending={THREE.AdditiveBlending}
         />
       </lineSegments>
 
       {/* IAU zodiac constellation lines — amber, distinct from regular lines */}
-      <lineSegments ref={iauZodiacLinesRef} renderOrder={2}>
+      <lineSegments ref={iauZodiacLinesRef} renderOrder={2} frustumCulled={false}>
         <bufferGeometry />
         <lineBasicMaterial
           color="#c87020"
@@ -1155,7 +1170,7 @@ export function StarField({
       </lineSegments>
 
       {/* Ecliptic ring — symbolic zodiac orbit band at 23.44° inclination */}
-      <lineLoop ref={iauEclipticRingRef} renderOrder={2}>
+      <lineLoop ref={iauEclipticRingRef} renderOrder={2} frustumCulled={false}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[eclipticPoints, 3]} />
         </bufferGeometry>
@@ -1169,7 +1184,7 @@ export function StarField({
       </lineLoop>
 
       {/* Star glow points for selected constellation — pulsing gold dots */}
-      <points ref={iauSelectedStarGlowRef} renderOrder={6}>
+      <points ref={iauSelectedStarGlowRef} renderOrder={6} frustumCulled={false}>
         <bufferGeometry />
         <pointsMaterial
           color="#f0c060"

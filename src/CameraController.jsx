@@ -87,6 +87,8 @@ export function CameraController({
       dampingFactor={0.06}
       minDistance={80}
       maxDistance={25000}
+      minPolarAngle={0.08}
+      maxPolarAngle={Math.PI - 0.08}
       onStart={() => onInteractionChange?.(true)}
       onEnd={() => {
         onInteractionChange?.(false);

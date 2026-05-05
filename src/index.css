@@ -1372,3 +1372,44 @@ details.control-group:not([open]) > summary.control-label::after {
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Constellation Edge Arrow ─────────────────────────────────────── */
+.constellation-edge-arrow {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 40;
+  filter: drop-shadow(0 0 6px rgba(240, 192, 96, 0.7));
+  animation: edge-arrow-pulse 2s ease-in-out infinite;
+}
+
+.constellation-edge-arrow-chevron {
+  font-size: 14px;
+  color: #f0c060;
+  display: block;
+  transform-origin: center;
+  line-height: 1;
+}
+
+.constellation-edge-arrow-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #f0c060;
+  background: rgba(10, 14, 28, 0.75);
+  border: 1px solid rgba(240, 192, 96, 0.4);
+  border-radius: 4px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+
+@keyframes edge-arrow-pulse {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}

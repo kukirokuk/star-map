@@ -15,7 +15,7 @@ import { StarField } from './StarField';
 import { CameraController } from './CameraController';
 import { getStarColorRGB, rgbToCss } from './starColor';
 import { buildConstellationModel } from './constellations';
-import { IAU_CONSTELLATIONS, IAU_CONSTELLATION_FACTS, IAU_FAMILIES, ZODIAC_CONSTELLATIONS } from './iauConstellations';
+import { IAU_CONSTELLATIONS, IAU_FAMILIES, ZODIAC_CONSTELLATIONS } from './iauConstellations';
 import { IAU_LINES_BY_ID } from './iauConstellationLines';
 
 const SceneBloom = lazy(() => import('./SceneBloom'));
@@ -222,6 +222,7 @@ function toWikiTarget(label) {
   return encodeURIComponent(normalized);
 }
 
+// NOTE: keep identical to MAS_TO_RAD in StarField.jsx — both CPU raycasting and GPU vertex shader must agree
 const MAS_TO_RAD = 4.84813681e-9;
 
 function getJulianDate(date) {
@@ -268,6 +269,9 @@ function spectralClass(ci) {
   return 'M';
 }
 
+// Returns null for invalid CI — used in tooltip + estimateRadiusRelativeToSun.
+// NOTE: a copy with a 5772 K fallback (instead of null) lives in useStarData.js for building tempKs[].
+// Update both if the formula changes.
 function estimateTemperatureK(ci) {
   if (!Number.isFinite(ci)) return null;
   const t1 = 0.92 * ci + 1.7;
@@ -717,7 +721,6 @@ function ControlPanel({
   appearance,
   onSelectThemePreset,
   onSetAppearanceValue,
-  favoritesCount,
   favoriteItems,
   observationSummary,
   temperatureFilterEnabled,
@@ -1180,6 +1183,17 @@ function ControlPanel({
                   onClick={() => setIauOnlyZodiac(!iauOnlyZodiac)}
                 >♈</button>
               </div>
+              <select
+                className="search-input"
+                value={iauFamily}
+                onChange={(e) => setIauFamily(e.target.value)}
+                style={{ marginTop: '4px' }}
+              >
+                <option value="all">All families</option>
+                {IAU_FAMILIES.map((f) => (
+                  <option key={f} value={f}>{f}</option>
+                ))}
+              </select>
               <input
                 className="search-input"
                 type="text"
@@ -1855,7 +1869,7 @@ export default function App() {
     [selectedIauConstellationId]
   );
 
-  const temperatureRange = (() => {
+  const temperatureRange = useMemo(() => {
     if (!data?.tempKs?.length) return { min: 2200, max: 18000 };
     let min = Number.POSITIVE_INFINITY;
     let max = Number.NEGATIVE_INFINITY;
@@ -1870,7 +1884,7 @@ export default function App() {
       min: Math.max(2000, Math.floor(min / 100) * 100),
       max: Math.min(20000, Math.ceil(max / 100) * 100),
     };
-  })();
+  }, [data]);
   const safeTemperatureMinK = Math.max(
     temperatureRange.min,
     Math.min(temperatureMinK, temperatureRange.max - 100)
@@ -2140,18 +2154,6 @@ export default function App() {
   }, [requestedCameraPose]);
 
   const handleSelectHighlightedStar = useCallback((star) => {
-    setSelectedStar(star);
-    setSelectedConstellationId(null);
-    setSelectedIauConstellationId(null);
-    setHoveredStar(star);
-    registerObservation({
-      kind: 'star',
-      id: String(star.idx),
-      label: star.name,
-    });
-  }, [registerObservation]);
-
-  const handleSelectStarFromScene = useCallback((star) => {
     setSelectedStar(star);
     setSelectedConstellationId(null);
     setSelectedIauConstellationId(null);
@@ -2463,7 +2465,7 @@ export default function App() {
           isCameraInteracting={isCameraInteracting}
           suppressClickUntil={clickSuppressionUntil}
           handleHover={handleHover}
-          handleSelectStar={handleSelectStarFromScene}
+          handleSelectStar={handleSelectHighlightedStar}
           handleSelectConstellation={handleSelectConstellationFromScene}
           handleBackgroundPress={handleClearFocus}
           backgroundColor={appearance.backgroundColor}

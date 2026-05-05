@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 // [nx, ny, nz, dist_pc, ci, mag, pmra_mas, pmdec_mas, ra_rad, dec_rad, hip_id]
 const STRIDE = 44;
 
+// Returns 5772 K (solar) as fallback for invalid CI — used for the tempKs typed array.
+// NOTE: App.jsx has a copy that returns null instead; update both if the formula changes.
 function estimateTemperatureK(ci) {
   if (!Number.isFinite(ci)) return 5772;
   const t1 = 0.92 * ci + 1.7;

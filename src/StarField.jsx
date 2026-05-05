@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { getDistanceColorRGB, getSpectralColorRGB, getStarColorRGB } from './starColor';
 import { buildConstellationModel } from './constellations';
 
+// NOTE: keep identical to MAS_TO_RAD in App.jsx — both GPU vertex shader and CPU raycasting must agree
 const MAS_TO_RAD = 4.84813681e-9;
 
 // ─── Color helpers (computed CPU-side per star, stored as color attribute) ───
@@ -241,7 +242,6 @@ export function StarField({
   iauZodiacLineIndexPairs = null,
   selectedIauConstellationId = null,
   highlightAllZodiac = false,
-  onRequestCameraPose = null,
   onConstellationOffscreen = null,
   constellationTargetRef = null,
 }) {
@@ -600,6 +600,7 @@ export function StarField({
     return arr;
   }, []);
 
+  // eslint-disable-next-line react-hooks/immutability
   useFrame((state) => {
     morphRef.current += (morphTargetRef.current - morphRef.current) * 0.12;
     if (materialRef.current) {
@@ -688,14 +689,14 @@ export function StarField({
     if (iauAllLinesPosAttrRef.current && iauAllLineIndexPairs?.length) {
       const posArr = iauAllLinesPosAttrRef.current.array;
       for (let i = 0; i < iauAllLineIndexPairs.length; i++) {
-        fillStarPosition(data, iauAllLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+        fillStarPositionClamped(data, iauAllLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauAllLinesPosAttrRef.current.needsUpdate = true;
     }
     if (iauZodiacLinesPosAttrRef.current && iauZodiacLineIndexPairs?.length) {
       const posArr = iauZodiacLinesPosAttrRef.current.array;
       for (let i = 0; i < iauZodiacLineIndexPairs.length; i++) {
-        fillStarPosition(data, iauZodiacLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+        fillStarPositionClamped(data, iauZodiacLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauZodiacLinesPosAttrRef.current.needsUpdate = true;
     }
@@ -705,7 +706,8 @@ export function StarField({
         fillStarPosition(data, iauSelectedLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauSelectedLinesPosAttrRef.current.needsUpdate = true;
-      // Compute morphed centroid in world coords for camera follow + edge arrow
+      // Compute morphed centroid in world coords for camera follow + edge arrow.
+      // constellationTargetRef is a shared ref intentionally written by this child.
       if (constellationTargetRef) {
         const n = iauSelectedLineIndexPairs.length;
         let lx = 0, ly = 0, lz = 0;
@@ -717,6 +719,7 @@ export function StarField({
         const wx = (lx * Math.cos(theta) + lz * Math.sin(theta)) * 500;
         const wy = ly * 500;
         const wz = (-lx * Math.sin(theta) + lz * Math.cos(theta)) * 500;
+        // eslint-disable-next-line react-hooks/immutability
         constellationTargetRef.current = [wx, wy, wz];
       }
     } else if (constellationTargetRef) {

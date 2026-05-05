@@ -8,9 +8,11 @@ export function CameraController({
   onInteractionChange,
   onCameraPoseChange,
   requestedPose,
+  constellationTargetRef,
 }) {
   const controlsRef = useRef();
   const originRef = useRef(new THREE.Vector3(0, 0, 0));
+  const lerpTargetRef = useRef(new THREE.Vector3(0, 0, 0));
   const poseCacheRef = useRef({
     x: Number.NaN,
     y: Number.NaN,
@@ -46,7 +48,13 @@ export function CameraController({
       requestedPoseRef.current = requestedPose;
     }
 
-    controls.target.lerp(originRef.current, Math.min(0.2, delta * (paused ? 1.2 : 2)));
+    const ct = constellationTargetRef?.current;
+    if (ct) {
+      lerpTargetRef.current.set(ct[0], ct[1], ct[2]);
+    } else {
+      lerpTargetRef.current.copy(originRef.current);
+    }
+    controls.target.lerp(lerpTargetRef.current, Math.min(0.2, delta * (paused ? 1.2 : 2)));
 
     controls.update();
 

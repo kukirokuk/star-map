@@ -243,6 +243,7 @@ export function StarField({
   highlightAllZodiac = false,
   onRequestCameraPose = null,
   onConstellationOffscreen = null,
+  constellationTargetRef = null,
 }) {
   const groupRef = useRef();
   const pointsRef = useRef();
@@ -704,6 +705,22 @@ export function StarField({
         fillStarPosition(data, iauSelectedLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauSelectedLinesPosAttrRef.current.needsUpdate = true;
+      // Compute morphed centroid in world coords for camera follow + edge arrow
+      if (constellationTargetRef) {
+        const n = iauSelectedLineIndexPairs.length;
+        let lx = 0, ly = 0, lz = 0;
+        for (let i = 0; i < n; i++) {
+          lx += posArr[i * 3]; ly += posArr[i * 3 + 1]; lz += posArr[i * 3 + 2];
+        }
+        lx /= n; ly /= n; lz /= n;
+        const theta = rotRef.current;
+        const wx = (lx * Math.cos(theta) + lz * Math.sin(theta)) * 500;
+        const wy = ly * 500;
+        const wz = (-lx * Math.sin(theta) + lz * Math.cos(theta)) * 500;
+        constellationTargetRef.current = [wx, wy, wz];
+      }
+    } else if (constellationTargetRef) {
+      constellationTargetRef.current = null;
     }
     if (iauGlowPosAttrRef.current && iauGlowIndicesRef.current?.length) {
       const posArr = iauGlowPosAttrRef.current.array;
@@ -738,20 +755,30 @@ export function StarField({
 
     // Edge arrow: project selected constellation centroid to screen, signal callback if off-screen
     if (onConstellationOffscreenRef.current && selectedIauConstellationId) {
-      const buf = iauSelectedLineBuffer;
-      if (buf?.length) {
-        let cx = 0, cy = 0, cz = 0;
-        const n = buf.length / 3;
-        for (let i = 0; i < buf.length; i += 3) {
-          cx += buf[i]; cy += buf[i + 1]; cz += buf[i + 2];
+      // Prefer morphed centroid from constellationTargetRef; fall back to sphere-mode static buffer
+      let wx, wy, wz;
+      if (constellationTargetRef?.current) {
+        wx = constellationTargetRef.current[0];
+        wy = constellationTargetRef.current[1];
+        wz = constellationTargetRef.current[2];
+      } else {
+        const buf = iauSelectedLineBuffer;
+        if (buf?.length) {
+          let cx = 0, cy = 0, cz = 0;
+          const n = buf.length / 3;
+          for (let i = 0; i < buf.length; i += 3) {
+            cx += buf[i]; cy += buf[i + 1]; cz += buf[i + 2];
+          }
+          cx /= n; cy /= n; cz /= n;
+          const len = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1;
+          cx /= len; cy /= len; cz /= len;
+          const theta = rotRef.current;
+          wx = (cx * Math.cos(theta) + cz * Math.sin(theta)) * 500;
+          wy = cy * 500;
+          wz = (-cx * Math.sin(theta) + cz * Math.cos(theta)) * 500;
         }
-        cx /= n; cy /= n; cz /= n;
-        const len = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1;
-        cx /= len; cy /= len; cz /= len;
-        const theta = rotRef.current;
-        const wx = (cx * Math.cos(theta) + cz * Math.sin(theta)) * 500;
-        const wy = cy * 500;
-        const wz = (-cx * Math.sin(theta) + cz * Math.cos(theta)) * 500;
+      }
+      if (wx != null) {
         const v = _edgeArrowVec.current;
         v.set(wx, wy, wz);
         v.project(state.camera);

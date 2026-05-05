@@ -26,8 +26,12 @@ dist-ssr
 # Playwright MCP artifacts
 .playwright-mcp/
 
-# Screenshots
+# Screenshots / debug images
 *.png
+*.jpg
+
+# Process output
+nohup.out
 filter-tab.png
 tab-ui-check.png
 ui-check-1.png

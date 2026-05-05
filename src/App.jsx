@@ -1478,6 +1478,7 @@ const StarScene = memo(function StarScene({
   highlightAllZodiac,
   onRequestCameraPose,
   onConstellationOffscreen,
+  constellationTargetRef,
 }) {
   return (
     <Canvas
@@ -1492,6 +1493,7 @@ const StarScene = memo(function StarScene({
         onInteractionChange={handleCameraInteractionChange}
         onCameraPoseChange={handleCameraPoseChange}
         requestedPose={requestedCameraPose}
+        constellationTargetRef={constellationTargetRef}
       />
       <BurningSun
         paused={paused}
@@ -1537,6 +1539,7 @@ const StarScene = memo(function StarScene({
           highlightAllZodiac={highlightAllZodiac}
           onRequestCameraPose={onRequestCameraPose}
           onConstellationOffscreen={onConstellationOffscreen}
+          constellationTargetRef={constellationTargetRef}
         />
       )}
 
@@ -1743,6 +1746,7 @@ export default function App() {
     const initial = getWebGLSupport();
     return { checked: true, ...initial };
   });
+  const constellationTargetRef = useRef(null);
 
   useEffect(() => {
     function handleError(event) {
@@ -2481,6 +2485,7 @@ export default function App() {
           highlightAllZodiac={highlightAllZodiac}
           onRequestCameraPose={setRequestedCameraPose}
           onConstellationOffscreen={handleConstellationOffscreen}
+          constellationTargetRef={constellationTargetRef}
         />
       )}
 

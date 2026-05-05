@@ -294,6 +294,7 @@ export function StarField({
   const iauZodiacLinesPosAttrRef = useRef(null);
   const iauGlowPosAttrRef = useRef(null);
   const iauGlowIndicesRef = useRef(null); // unique star indices for glow points
+  const iauLabelRefs = useRef([]);
   const _edgeArrowVec = useRef(new THREE.Vector3());
   const onConstellationOffscreenRef = useRef(onConstellationOffscreen);
   const derivedConstellationModel = useMemo(
@@ -313,6 +314,18 @@ export function StarField({
     ),
     [constellationById, selectedConstellationId]
   );
+  const iauSelectedUniqueIndexes = useMemo(() => {
+    if (!iauSelectedLineIndexPairs?.length) return [];
+    const seen = new Set();
+    const result = [];
+    for (const idx of iauSelectedLineIndexPairs) {
+      if (idx != null && idx >= 0 && !seen.has(idx)) {
+        seen.add(idx);
+        result.push(idx);
+      }
+    }
+    return result;
+  }, [iauSelectedLineIndexPairs]);
   const connectorColor = useMemo(() => {
     const [r, g, b] = getStarColorRGB(colorMode, data, selectedStarIndex);
     return new THREE.Color(r, g, b);
@@ -324,6 +337,7 @@ export function StarField({
   useEffect(() => { onSelectRef.current = onSelectStar; }, [onSelectStar]);
   useEffect(() => { onSelectConstellationRef.current = onSelectConstellation; }, [onSelectConstellation]);
   useEffect(() => { onConstellationOffscreenRef.current = onConstellationOffscreen; }, [onConstellationOffscreen]);
+  useEffect(() => { iauLabelRefs.current = []; }, [selectedIauConstellationId]);
 
   const pausedRef = useRef(paused);
   useEffect(() => { pausedRef.current = paused; }, [paused]);
@@ -670,27 +684,24 @@ export function StarField({
 
     // IAU constellation line dynamic position updates (follow stars through morph)
     const morphNow = morphRef.current;
-    // Use fillStarPositionClamped: follows the star's angular position and partial depth
-    // at the current morph, but clamps the radius to stay inside the camera frustum
-    // (camera at world z=760 = 1.52 group units; clamp at 1.45).
     if (iauAllLinesPosAttrRef.current && iauAllLineIndexPairs?.length) {
       const posArr = iauAllLinesPosAttrRef.current.array;
       for (let i = 0; i < iauAllLineIndexPairs.length; i++) {
-        fillStarPositionClamped(data, iauAllLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+        fillStarPosition(data, iauAllLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauAllLinesPosAttrRef.current.needsUpdate = true;
     }
     if (iauZodiacLinesPosAttrRef.current && iauZodiacLineIndexPairs?.length) {
       const posArr = iauZodiacLinesPosAttrRef.current.array;
       for (let i = 0; i < iauZodiacLineIndexPairs.length; i++) {
-        fillStarPositionClamped(data, iauZodiacLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+        fillStarPosition(data, iauZodiacLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauZodiacLinesPosAttrRef.current.needsUpdate = true;
     }
     if (iauSelectedLinesPosAttrRef.current && iauSelectedLineIndexPairs?.length) {
       const posArr = iauSelectedLinesPosAttrRef.current.array;
       for (let i = 0; i < iauSelectedLineIndexPairs.length; i++) {
-        fillStarPositionClamped(data, iauSelectedLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+        fillStarPosition(data, iauSelectedLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauSelectedLinesPosAttrRef.current.needsUpdate = true;
     }
@@ -698,9 +709,31 @@ export function StarField({
       const posArr = iauGlowPosAttrRef.current.array;
       const glowIdxs = iauGlowIndicesRef.current;
       for (let i = 0; i < glowIdxs.length; i++) {
-        fillStarPositionClamped(data, glowIdxs[i], timeOffset, morphNow, posArr, i * 3);
+        fillStarPosition(data, glowIdxs[i], timeOffset, morphNow, posArr, i * 3);
       }
       iauGlowPosAttrRef.current.needsUpdate = true;
+    }
+
+    // IAU constellation star name labels — follow stars with morph, billboard to camera
+    if (selectedIauConstellationId && iauLabelRefs.current.length) {
+      cameraRightRef.current.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+      cameraUpRef.current.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+      for (let i = 0; i < iauLabelRefs.current.length; i++) {
+        const label = iauLabelRefs.current[i];
+        if (!label) continue;
+        const starIndex = iauSelectedUniqueIndexes[i];
+        if (starIndex == null) { label.visible = false; continue; }
+        const pos = computeStarPosition(data, starIndex, timeOffset, morphRef.current);
+        if (!pos) { label.visible = false; continue; }
+        const mag = Math.hypot(pos[0], pos[1], pos[2]) || 1;
+        label.visible = true;
+        label.position.set(
+          pos[0] + cameraRightRef.current.x * 0.022 + (pos[0] / mag) * 0.016,
+          pos[1] + cameraRightRef.current.y * 0.022 + (pos[1] / mag) * 0.016,
+          pos[2] + cameraRightRef.current.z * 0.022 + (pos[2] / mag) * 0.016
+        );
+        label.quaternion.copy(camera.quaternion);
+      }
     }
 
     // Edge arrow: project selected constellation centroid to screen, signal callback if off-screen
@@ -1196,6 +1229,30 @@ export function StarField({
           blending={THREE.AdditiveBlending}
         />
       </points>
+
+      {/* IAU selected constellation star names — white, no glow, billboard */}
+      {selectedIauConstellationId && iauSelectedUniqueIndexes.map((starIndex, i) => {
+        const hip = Math.round(data.hipIds[starIndex]);
+        const name = data.namesMap[hip];
+        if (!name) return null;
+        return (
+          <Text
+            key={`iau-label-${selectedIauConstellationId}-${starIndex}`}
+            ref={(el) => { iauLabelRefs.current[i] = el; }}
+            position={[0, 0, 0]}
+            fontSize={0.026}
+            color="#ffffff"
+            anchorX="left"
+            anchorY="middle"
+            renderOrder={7}
+            visible={false}
+            depthTest={false}
+            depthWrite={false}
+          >
+            {name}
+          </Text>
+        );
+      })}
 
       {selectedStarIndex != null && (
         <>

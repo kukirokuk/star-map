@@ -125,6 +125,7 @@ function VirtualTouchpad({
 
   const xFrac = (Math.log10(Math.max(maxDistPc, 1)) - LOG_MIN) / (LOG_MAX - LOG_MIN);
   const yFrac = 1 - (maxMag - MAG_MIN) / (MAG_MAX - MAG_MIN);
+  const nakedEyeY = (1 - (6.0 - MAG_MIN) / (MAG_MAX - MAG_MIN)) * 100;
 
   const applyPointer = useCallback((e) => {
     const rect = padRef.current?.getBoundingClientRect();
@@ -158,6 +159,12 @@ function VirtualTouchpad({
     })),
   []);
 
+  const activeMilestoneId = useMemo(() =>
+    DISTANCE_MILESTONES.find(m =>
+      Math.abs(Math.log10(maxDistPc) - Math.log10(m.pc)) < 0.08
+    )?.id ?? null,
+  [maxDistPc]);
+
   const starDots = useMemo(() => {
     const notableIdxSet = new Set(notableStars.map(s => s.idx));
     return allNotableStars.map(star => ({
@@ -181,10 +188,13 @@ function VirtualTouchpad({
         onPointerUp={onUp}
         onPointerCancel={onUp}
       >
+        {/* Naked-eye threshold — horizontal reference line at mag 6 */}
+        <div className="pad-naked-eye-line" style={{ top: `${nakedEyeY}%` }} />
+
         {milestoneLines.map(m => (
           <div
             key={m.id}
-            className="pad-milestone-line"
+            className={`pad-milestone-line${activeMilestoneId === m.id ? ' active' : ''}`}
             style={{ left: `${m.xp}%` }}
             title={`${m.label} — ${m.subtitle}`}
           >
@@ -197,10 +207,11 @@ function VirtualTouchpad({
             key={`${star.hip}-${star.name}`}
             className={`pad-star${star.inRange ? ' visible' : ''}${star.isNotable ? ' notable' : ''}${selectedStarIndex === star.idx ? ' selected' : ''}`}
             style={{ left: `${star.xp}%`, top: `${star.yp}%` }}
-            title={`${star.name} — ${(star.dist * 3.26156).toFixed(0)} ly, mag ${star.mag.toFixed(1)}`}
             onPointerDown={e => e.stopPropagation()}
             onClick={e => { e.stopPropagation(); onSelectStar(star); }}
-          />
+          >
+            <span className="pad-star-name">{star.name}</span>
+          </button>
         ))}
 
         <div
@@ -265,10 +276,10 @@ function ControlPanel({
   activeTab, setActiveTab,
 }) {
   const timeYears = Math.round(timeOffset);
-  const ly = (maxDistPc * 3.26156).toFixed(0);
-  const logVal = Math.log10(maxDistPc);
-  const logMin = Math.log10(1);
-  const logMax = 5;
+  const ly        = (maxDistPc * 3.26156).toFixed(0);
+  const logVal    = Math.log10(maxDistPc);
+  const logMin    = Math.log10(1);
+  const logMax    = 5;
   const earthOnly = maxMag <= 6.1;
 
   return (
@@ -455,17 +466,54 @@ function ControlPanel({
             onSelectStar={onSelectHighlightedStar}
           />
 
-          <div className="control-group">
-            <div className="control-label">View</div>
-            <div className="toggle-row">
-              <button
-                className={`toggle-btn${viewMode === 'sphere' ? ' active' : ''}`}
-                onClick={() => setViewMode('sphere')}
-              >🟣 Sphere</button>
-              <button
-                className={`toggle-btn${viewMode === 'space' ? ' active' : ''}`}
-                onClick={() => setViewMode('space')}
-              >✨ Space</button>
+          <div className="control-row-pair">
+            <div className="control-group control-group--half">
+              <div className="control-label">View</div>
+              <div className="toggle-row">
+                <button
+                  className={`toggle-btn${viewMode === 'sphere' ? ' active' : ''}`}
+                  onClick={() => setViewMode('sphere')}
+                >🟣 Sphere</button>
+                <button
+                  className={`toggle-btn${viewMode === 'space' ? ' active' : ''}`}
+                  onClick={() => setViewMode('space')}
+                >✨ Space</button>
+              </div>
+            </div>
+
+            <div className="control-group control-group--half">
+              <div className="control-label">Color</div>
+              <div className="toggle-row">
+                <button
+                  className={`toggle-btn${colorMode === 'distance' ? ' active' : ''}`}
+                  onClick={() => setColorMode('distance')}
+                >📏</button>
+                <button
+                  className={`toggle-btn${colorMode === 'spectral' ? ' active' : ''}`}
+                  onClick={() => setColorMode('spectral')}
+                >🌈</button>
+              </div>
+            </div>
+          </div>
+
+          <div className="control-group" title="Apply proper motion forward/backward in time.">
+            <div className="control-label">
+              ⏱ Time: {timeYears >= 0 ? '+' : ''}{timeYears.toLocaleString()} yr
+            </div>
+            <input
+              type="range"
+              className="slider"
+              min={-50000}
+              max={50000}
+              step={100}
+              value={timeOffset}
+              style={sliderStyle(timeOffset, -50000, 50000)}
+              onChange={e => setTimeOffset(Number(e.target.value))}
+            />
+            <div className="slider-labels">
+              <span>−50k yr</span>
+              <button className="reset-btn" onClick={() => setTimeOffset(0)}>J2000</button>
+              <span>+50k yr</span>
             </div>
           </div>
 

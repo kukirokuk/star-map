@@ -214,6 +214,62 @@ html, body, #root {
   width: 8px; height: 8px;
 }
 
+.pad-star-name {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(3, 7, 22, 0.92);
+  color: rgba(200,220,255,0.92);
+  font-size: 9px;
+  padding: 2px 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(100,150,255,0.22);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+  z-index: 10;
+}
+.pad-star:hover .pad-star-name,
+.pad-star.selected .pad-star-name {
+  opacity: 1;
+}
+
+.pad-naked-eye-line {
+  position: absolute;
+  left: 0; right: 0;
+  height: 0;
+  border-top: 1px dashed rgba(255,200,70,0.22);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+.pad-naked-eye-line::after {
+  content: 'naked eye';
+  position: absolute;
+  right: 4px;
+  top: 2px;
+  font-size: 8px;
+  color: rgba(255,200,70,0.32);
+  letter-spacing: 0.03em;
+}
+
+.pad-milestone-line.active {
+  border-left-color: rgba(140,190,255,0.55);
+}
+.pad-milestone-line.active .pad-milestone-label {
+  color: rgba(160,210,255,0.70);
+}
+
+.control-row-pair {
+  display: flex;
+  gap: 8px;
+}
+.control-group--half {
+  flex: 1;
+  min-width: 0;
+}
+
 .pad-cursor {
   position: absolute;
   width: 20px; height: 20px;

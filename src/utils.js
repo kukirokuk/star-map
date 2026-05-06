@@ -51,7 +51,7 @@ export function decodePresetPayload(encoded) {
     padded += '='.repeat((4 - (padded.length % 4)) % 4);
     const json = atob(padded);
     return JSON.parse(json);
-  } catch (e) {
+  } catch {
     return null;
   }
 }

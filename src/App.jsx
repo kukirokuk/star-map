@@ -19,12 +19,12 @@ const LOG_MIN = 0;   // log10(1 pc)
 const LOG_MAX = 5;   // log10(100k pc)
 
 const DISTANCE_MILESTONES = [
-  { id: 'alpha-centauri', label: 'α Cen',    subtitle: '4.4 ly',    pc: 1.35,  hint: 'Closest famous multi-star system' },
-  { id: 'vega',           label: 'Vega',      subtitle: '25 ly',     pc: 7.68,  hint: 'Popular in science fiction' },
-  { id: 'naked-eye',      label: 'Naked-eye', subtitle: '82 ly',     pc: 25,    hint: 'Most bright constellation stars' },
-  { id: 'pleiades',       label: 'Pleiades',  subtitle: '444 ly',    pc: 136.2, hint: 'Seven Sisters open cluster' },
-  { id: 'orion-nebula',   label: 'Orion',     subtitle: '1,267 ly',  pc: 389,   hint: 'Nearest massive star nursery' },
-  { id: 'galactic-center',label: 'Galactic',  subtitle: '26,000 ly', pc: 8000,  hint: 'Sagittarius A* region' },
+  { id: 'alpha-centauri', label: 'Alpha Centauri', subtitle: '4.4 ly',    pc: 1.35,  hint: 'Closest famous multi-star system' },
+  { id: 'vega',           label: 'Vega (Contact)', subtitle: '25 ly',     pc: 7.68,  hint: 'Popular in science fiction' },
+  { id: 'naked-eye',      label: 'Naked-eye stars',subtitle: '82 ly',     pc: 25,    hint: 'Most bright constellation stars' },
+  { id: 'pleiades',       label: 'Pleiades',       subtitle: '444 ly',    pc: 136.2, hint: 'Seven Sisters open cluster' },
+  { id: 'orion-nebula',   label: 'Orion Nebula',   subtitle: '1,267 ly',  pc: 389,   hint: 'Nearest massive star nursery' },
+  { id: 'galactic-center',label: 'Galactic Center',subtitle: '26,000 ly', pc: 8000,  hint: 'Sagittarius A* region' },
 ];
 
 const PRIORITY_STAR_NAMES = [
@@ -225,6 +225,32 @@ function VirtualTouchpad({
   );
 }
 
+// ─── Highlights list (shared between tabs) ───────────────────────────────────
+function HighlightsList({ notableStars, selectedStarIndex, onSelectHighlightedStar, emptyHint }) {
+  return (
+    <div className="control-group">
+      <div className="control-label">⭐ Highlights in range</div>
+      <ul className="notable-list">
+        {notableStars.map(star => (
+          <li key={`${star.hip}-${star.name}`}>
+            <button
+              className={`notable-btn${selectedStarIndex === star.idx ? ' active' : ''}`}
+              onClick={() => onSelectHighlightedStar(star)}
+              title={`Highlight ${star.name}`}
+            >
+              <span>{star.name}</span>
+              <span>{(star.dist * 3.26156).toFixed(0)} ly</span>
+            </button>
+          </li>
+        ))}
+        {notableStars.length === 0 && (
+          <li className="notable-empty">{emptyHint}</li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
 // ─── Control Panel ────────────────────────────────────────────────────────────
 function ControlPanel({
   colorMode, setColorMode,
@@ -239,6 +265,11 @@ function ControlPanel({
   activeTab, setActiveTab,
 }) {
   const timeYears = Math.round(timeOffset);
+  const ly = (maxDistPc * 3.26156).toFixed(0);
+  const logVal = Math.log10(maxDistPc);
+  const logMin = Math.log10(1);
+  const logMax = 5;
+  const earthOnly = maxMag <= 6.1;
 
   return (
     <div className="control-panel">
@@ -253,82 +284,36 @@ function ControlPanel({
 
       <div className="panel-tabs">
         <button
-          className={`tab-btn${activeTab === 'navigate' ? ' active' : ''}`}
-          onClick={() => setActiveTab('navigate')}
-        >Navigate</button>
+          className={`tab-btn${activeTab === 'controls' ? ' active' : ''}`}
+          onClick={() => setActiveTab('controls')}
+        >Controls</button>
         <button
-          className={`tab-btn${activeTab === 'appearance' ? ' active' : ''}`}
-          onClick={() => setActiveTab('appearance')}
-        >Appearance</button>
+          className={`tab-btn${activeTab === 'universal' ? ' active' : ''}`}
+          onClick={() => setActiveTab('universal')}
+        >Universal</button>
       </div>
 
-      {activeTab === 'navigate' && (
+      {/* ── Controls tab: original layout preserved ── */}
+      {activeTab === 'controls' && (
         <div className="tab-content">
-          <VirtualTouchpad
-            maxDistPc={maxDistPc} setMaxDistPc={setMaxDistPc}
-            maxMag={maxMag} setMaxMag={setMaxMag}
-            dataMaxDistPc={dataMaxDistPc}
-            allNotableStars={allNotableStars}
-            notableStars={notableStars}
-            selectedStarIndex={selectedStarIndex}
-            onSelectStar={onSelectHighlightedStar}
-          />
-
-          <div className="control-group">
-            <div className="control-label">View</div>
-            <div className="toggle-row">
-              <button
-                className={`toggle-btn${viewMode === 'sphere' ? ' active' : ''}`}
-                onClick={() => setViewMode('sphere')}
-                title="Classic spherical sky map."
-              >🟣 Sphere</button>
-              <button
-                className={`toggle-btn${viewMode === 'space' ? ' active' : ''}`}
-                onClick={() => setViewMode('space')}
-                title="3D star positions by distance."
-              >✨ Space</button>
-            </div>
-          </div>
-
-          <div className="control-group">
-            <div className="control-label">⭐ Highlights in range</div>
-            <ul className="notable-list">
-              {notableStars.map(star => (
-                <li key={`${star.hip}-${star.name}`}>
-                  <button
-                    className={`notable-btn${selectedStarIndex === star.idx ? ' active' : ''}`}
-                    onClick={() => onSelectHighlightedStar(star)}
-                    title={`Highlight ${star.name}`}
-                  >
-                    <span>{star.name}</span>
-                    <span>{(star.dist * 3.26156).toFixed(0)} ly</span>
-                  </button>
-                </li>
-              ))}
-              {notableStars.length === 0 && (
-                <li className="notable-empty">Drag the touchpad right to discover stars.</li>
-              )}
-            </ul>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'appearance' && (
-        <div className="tab-content">
+          {/* Color mode */}
           <div className="control-group" title="Switch between distance colors and spectral colors.">
             <div className="control-label">Color Mode</div>
             <div className="toggle-row">
               <button
                 className={`toggle-btn${colorMode === 'distance' ? ' active' : ''}`}
                 onClick={() => setColorMode('distance')}
+                title="Color stars by distance bands."
               >📏 Distance</button>
               <button
                 className={`toggle-btn${colorMode === 'spectral' ? ' active' : ''}`}
                 onClick={() => setColorMode('spectral')}
+                title="Color stars by stellar class (B-V index)."
               >🌈 Spectral</button>
             </div>
           </div>
 
+          {/* Color legend */}
           <div className="legend">
             {colorMode === 'distance' ? (
               <>
@@ -350,28 +335,43 @@ function ControlPanel({
               </>
             )}
           </div>
-
           {colorMode === 'distance' && (
             <div className="legend-hint">Colors map percentile rank — equal star counts per band</div>
           )}
 
-          <div className="control-group" title="Quick star visibility presets.">
-            <div className="control-label">Star Visibility</div>
+          {/* View mode */}
+          <div className="control-group" title="Sphere keeps the celestial sphere view. Space shows true 3D star distances.">
+            <div className="control-label">View Mode</div>
             <div className="toggle-row">
               <button
-                className={`toggle-btn${maxMag <= 6.1 ? ' active' : ''}`}
-                onClick={() => setMaxMag(6.0)}
-                title="Show only naked-eye stars (mag ≤ 6)."
-              >👁 Naked-eye</button>
+                className={`toggle-btn${viewMode === 'sphere' ? ' active' : ''}`}
+                onClick={() => setViewMode('sphere')}
+                title="Classic spherical sky map."
+              >🟣 Sphere</button>
               <button
-                className={`toggle-btn${maxMag > 6.1 ? ' active' : ''}`}
-                onClick={() => setMaxMag(MAG_MAX)}
-                title="Show all catalog stars."
-              >🌠 All stars</button>
+                className={`toggle-btn${viewMode === 'space' ? ' active' : ''}`}
+                onClick={() => setViewMode('space')}
+                title="3D star positions by distance, with smooth morph."
+              >✨ Space</button>
             </div>
           </div>
 
-          <div className="control-group" title="Apply proper motion forward/backward in time.">
+          {/* Earth visibility toggle */}
+          <div className="control-group" title="Show only stars typically visible to the naked eye from Earth (mag ≤ 6).">
+            <div className="control-label">Visibility Filter</div>
+            <div className="toggle-row">
+              <button
+                className={`toggle-btn wide-toggle${earthOnly ? ' active' : ''}`}
+                onClick={() => setMaxMag(earthOnly ? MAG_MAX : 6.0)}
+                title="Toggle naked-eye stars only."
+              >
+                {earthOnly ? '👁 Visible from Earth only' : '🌠 Show all stars'}
+              </button>
+            </div>
+          </div>
+
+          {/* Time slider */}
+          <div className="control-group" title="Apply proper motion forward/backward in time (J2000 reference).">
             <div className="control-label">
               ⏱ Time: {timeYears >= 0 ? '+' : ''}{timeYears.toLocaleString()} yr
             </div>
@@ -383,18 +383,38 @@ function ControlPanel({
               step={100}
               value={timeOffset}
               style={sliderStyle(timeOffset, -50000, 50000)}
-              title="Slide to shift star positions using proper motion."
+              title="Slide to shift star positions using measured proper motion."
               onChange={e => setTimeOffset(Number(e.target.value))}
             />
             <div className="slider-labels">
               <span>−50k yr</span>
-              <button className="reset-btn" onClick={() => setTimeOffset(0)}>J2000</button>
+              <button className="reset-btn" title="Reset timeline to present reference." onClick={() => setTimeOffset(0)}>J2000</button>
               <span>+50k yr</span>
             </div>
           </div>
 
-          <div className="control-group">
-            <div className="control-label">Distance Presets</div>
+          {/* Distance filter slider */}
+          <div className="control-group" title="Only stars within this radius are interactive and visible.">
+            <div className="control-label">
+              📡 Max Distance: {Number(ly).toLocaleString()} ly
+            </div>
+            <input
+              type="range"
+              className="slider"
+              min={logMin}
+              max={logMax}
+              step={0.01}
+              value={logVal}
+              style={sliderStyle(logVal, logMin, logMax)}
+              title="Logarithmic distance filter from 1 pc to 100,000 pc."
+              onChange={e => setMaxDistPc(Math.pow(10, Number(e.target.value)))}
+            />
+            <div className="slider-labels">
+              <span>3.3 ly (1 pc)</span>
+              <button className="reset-btn" title="Show the full catalog range." onClick={() => setMaxDistPc(dataMaxDistPc)}>All</button>
+              <span>100k pc</span>
+            </div>
+
             <div className="milestone-grid">
               {DISTANCE_MILESTONES.map(milestone => {
                 const selected = Math.abs(Math.log10(maxDistPc) - Math.log10(milestone.pc)) < 0.04;
@@ -412,6 +432,49 @@ function ControlPanel({
               })}
             </div>
           </div>
+
+          <HighlightsList
+            notableStars={notableStars}
+            selectedStarIndex={selectedStarIndex}
+            onSelectHighlightedStar={onSelectHighlightedStar}
+            emptyHint="Move distance slider higher to discover famous stars."
+          />
+        </div>
+      )}
+
+      {/* ── Universal tab: virtual touchpad ── */}
+      {activeTab === 'universal' && (
+        <div className="tab-content">
+          <VirtualTouchpad
+            maxDistPc={maxDistPc} setMaxDistPc={setMaxDistPc}
+            maxMag={maxMag} setMaxMag={setMaxMag}
+            dataMaxDistPc={dataMaxDistPc}
+            allNotableStars={allNotableStars}
+            notableStars={notableStars}
+            selectedStarIndex={selectedStarIndex}
+            onSelectStar={onSelectHighlightedStar}
+          />
+
+          <div className="control-group">
+            <div className="control-label">View</div>
+            <div className="toggle-row">
+              <button
+                className={`toggle-btn${viewMode === 'sphere' ? ' active' : ''}`}
+                onClick={() => setViewMode('sphere')}
+              >🟣 Sphere</button>
+              <button
+                className={`toggle-btn${viewMode === 'space' ? ' active' : ''}`}
+                onClick={() => setViewMode('space')}
+              >✨ Space</button>
+            </div>
+          </div>
+
+          <HighlightsList
+            notableStars={notableStars}
+            selectedStarIndex={selectedStarIndex}
+            onSelectHighlightedStar={onSelectHighlightedStar}
+            emptyHint="Drag the touchpad right to discover stars."
+          />
         </div>
       )}
     </div>
@@ -476,7 +539,7 @@ export default function App() {
   const [selectedStarIndex, setSelectedStarIndex] = useState(null);
   const [paused, setPaused] = useState(false);
   const [isCameraInteracting, setIsCameraInteracting] = useState(false);
-  const [activeTab, setActiveTab] = useState('navigate');
+  const [activeTab, setActiveTab] = useState('controls');
 
   const dataMaxDistPc = data?.maxDistPc ?? 1e5;
   const clampedMaxDistPc = Math.max(1, Math.min(maxDistPc, dataMaxDistPc));

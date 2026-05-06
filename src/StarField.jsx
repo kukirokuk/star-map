@@ -150,7 +150,7 @@ const vertexShader = /* glsl */ `
 
 const fragmentShader = /* glsl */ `
   uniform float uMaxDistPc;
-  uniform float uVisibleFromEarthOnly;
+  uniform float uMaxMag;
 
   varying vec3  vColor;
   varying float vDist;
@@ -159,7 +159,7 @@ const fragmentShader = /* glsl */ `
 
   void main() {
     if (vDist > vMaxDist) discard;
-    if (uVisibleFromEarthOnly > 0.5 && vMag > 6.0) discard;
+    if (vMag > uMaxMag) discard;
 
     // Distance fade
     float fade = 1.0 - smoothstep(uMaxDistPc * 0.85, uMaxDistPc, vDist);
@@ -184,7 +184,7 @@ export function StarField({
   viewMode,
   timeOffset,
   maxDistPc,
-  visibleFromEarthOnly,
+  maxMag = 8.5,
   selectedStarIndex,
   hoverEnabled,
   onHoverStar,
@@ -282,7 +282,7 @@ export function StarField({
       && selectedStarIndex >= 0
       && selectedStarIndex < data.count
       && data.distPcs[selectedStarIndex] <= maxDistPc
-      && (!visibleFromEarthOnly || data.mags[selectedStarIndex] <= 6)
+      && data.mags[selectedStarIndex] <= maxMag
     );
 
     if (!selectedVisible) {
@@ -352,7 +352,7 @@ export function StarField({
       return (
         idx != null
         && data.distPcs[idx] <= maxDistPc
-        && (!visibleFromEarthOnly || data.mags[idx] <= 6.0)
+        && data.mags[idx] <= maxMag
       );
     });
 
@@ -372,7 +372,7 @@ export function StarField({
     const dec = data.decRads[idx];
     const name = data.namesMap[hip] || (hip > 0 ? `HIP ${hip}` : `Star #${idx + 1}`);
     onHoverRef.current?.({ idx, name, dist, mag, ci, hip, pmra, pmdec, ra, dec });
-  }, [data, maxDistPc, visibleFromEarthOnly, hoverEnabled]);
+  }, [data, maxDistPc, maxMag, hoverEnabled]);
 
   const handlePointerLeave = useCallback(() => {
     onHoverRef.current?.(null);
@@ -396,7 +396,7 @@ export function StarField({
             uTime: { value: timeOffset },
             uMaxDistPc: { value: maxDistPc },
             uPointScale: { value: pointScale },
-            uVisibleFromEarthOnly: { value: visibleFromEarthOnly ? 1 : 0 },
+            uMaxMag: { value: maxMag },
             uMorph: { value: viewMode === 'space' ? 1 : 0 },
             uCatalogMaxDistPc: { value: data.maxDistPc },
           }}

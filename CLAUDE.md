@@ -63,3 +63,30 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+
+## 5. Tool & Skill Autonomy
+
+**Always pick the right tool. Don't wait to be told.**
+
+Skills — invoke via the `Skill` tool before implementing anything that matches a skill's trigger:
+- UI/UX, layout, visual design → `starmap-design`
+- New feature implementation → `implement`
+- Code review → `review`
+- Committing → `commit`
+- Refactoring → `refactor`
+- Security concerns → `security-scan`
+- Tests → `test`
+- Simplification → `simplify`
+
+OpenSpace MCP (`mcp__openspace__*`) — use for:
+- Searching existing agent skills → `search_skills`
+- Executing a packaged skill task → `execute_task`
+- Uploading new skills → `upload_skill`
+Load schema first: `ToolSearch("select:mcp__openspace__<tool>")` before calling.
+
+Multica CLI — use `multica` via Bash for:
+- Project/issue tracking → `multica issue`, `multica project`
+- Agent management → `multica agent`, `multica autopilot`
+- Skill publishing → `multica skill`
+
+Rule: if a task fits a skill or MCP tool, use it — don't fall back to raw implementation without it.

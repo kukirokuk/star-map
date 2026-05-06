@@ -13,10 +13,21 @@ import * as THREE from 'three';
 import { useStarData } from './useStarData';
 import { StarField } from './StarField';
 import { CameraController } from './CameraController';
+import { StarTooltip } from './StarTooltip';
 import { getStarColorRGB, rgbToCss } from './starColor';
 import { buildConstellationModel } from './constellations';
 import { IAU_CONSTELLATIONS, IAU_FAMILIES, ZODIAC_CONSTELLATIONS } from './iauConstellations';
 import { IAU_LINES_BY_ID } from './iauConstellationLines';
+import { DISTANCE_MILESTONES, PRIORITY_STAR_NAMES } from './constants';
+import {
+  getObserverDirection,
+  isAboveObserverSky,
+  toWikiTarget,
+  encodePresetPayload,
+  decodePresetPayload,
+  buildIauStarIndexMap,
+  buildEndpointIndices,
+} from './utils';
 
 const SceneBloom = lazy(() => import('./SceneBloom'));
 
@@ -88,70 +99,6 @@ function getWebGLSupport() {
   }
 }
 
-const DISTANCE_MILESTONES = [
-  {
-    id: 'alpha-centauri',
-    label: 'Alpha Centauri',
-    subtitle: '4.4 ly',
-    pc: 1.35,
-    hint: 'Closest famous multi-star system',
-  },
-  {
-    id: 'vega',
-    label: 'Vega (Contact)',
-    subtitle: '25 ly',
-    pc: 7.68,
-    hint: 'Popular in science fiction',
-  },
-  {
-    id: 'naked-eye',
-    label: 'Naked-eye stars',
-    subtitle: '82 ly',
-    pc: 25,
-    hint: 'Most bright constellation stars',
-  },
-  {
-    id: 'pleiades',
-    label: 'Pleiades',
-    subtitle: '444 ly',
-    pc: 136.2,
-    hint: 'Seven Sisters open cluster',
-  },
-  {
-    id: 'orion-nebula',
-    label: 'Orion Nebula',
-    subtitle: '1,267 ly',
-    pc: 389,
-    hint: 'Nearest massive star nursery',
-  },
-  {
-    id: 'galactic-center',
-    label: 'Galactic Center',
-    subtitle: '26,000 ly',
-    pc: 8000,
-    hint: 'Sagittarius A* region',
-  },
-];
-
-const PRIORITY_STAR_NAMES = [
-  'sirius',
-  'vega',
-  'betelgeuse',
-  'rigel',
-  'polaris',
-  'aldebaran',
-  'antares',
-  'procyon',
-  'altair',
-  'deneb',
-  'capella',
-  'arcturus',
-  'spica',
-  'fomalhaut',
-  'canopus',
-  'alpha centauri',
-  'proxima',
-];
 
 const THEME_PRESETS = {
   classic: {
@@ -186,149 +133,6 @@ const THEME_PRESETS = {
   },
 };
 
-function encodePresetPayload(payload) {
-  try {
-    const json = JSON.stringify(payload);
-    const bytes = new TextEncoder().encode(json);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-    const b64 = btoa(binary);
-    return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-  } catch {
-    return '';
-  }
-}
-
-function decodePresetPayload(value) {
-  try {
-    const normalized = String(value || '')
-      .replace(/-/g, '+')
-      .replace(/_/g, '/');
-    const padded = normalized + '==='.slice((normalized.length + 3) % 4);
-    const binary = atob(padded);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    const json = new TextDecoder().decode(bytes);
-    return JSON.parse(json);
-  } catch {
-    return null;
-  }
-}
-
-function toWikiTarget(label) {
-  const normalized = String(label || '')
-    .trim()
-    .replace(/\s+/g, '_');
-  return encodeURIComponent(normalized);
-}
-
-// NOTE: keep identical to MAS_TO_RAD in StarField.jsx — both CPU raycasting and GPU vertex shader must agree
-const MAS_TO_RAD = 4.84813681e-9;
-
-function getJulianDate(date) {
-  return date.getTime() / 86400000 + 2440587.5;
-}
-
-function getObserverDirection(latitudeDeg, longitudeDeg, date) {
-  const latRad = (latitudeDeg * Math.PI) / 180;
-  const jd = getJulianDate(date);
-  const t = (jd - 2451545.0) / 36525.0;
-  const gmstDeg = (
-    280.46061837
-    + 360.98564736629 * (jd - 2451545.0)
-    + 0.000387933 * t * t
-    - (t * t * t) / 38710000
-  );
-  const lstRad = (((gmstDeg + longitudeDeg) % 360 + 360) % 360) * (Math.PI / 180);
-  return [
-    Math.cos(latRad) * Math.cos(lstRad),
-    Math.cos(latRad) * Math.sin(lstRad),
-    Math.sin(latRad),
-  ];
-}
-
-function isAboveObserverSky(star, timeOffset, observerDirection) {
-  const ra = star.ra + star.pmra * timeOffset * MAS_TO_RAD;
-  const dec = Math.max(
-    -Math.PI / 2,
-    Math.min(Math.PI / 2, star.dec + star.pmdec * timeOffset * MAS_TO_RAD)
-  );
-  const x = Math.cos(dec) * Math.cos(ra);
-  const y = Math.cos(dec) * Math.sin(ra);
-  const z = Math.sin(dec);
-  return x * observerDirection[0] + y * observerDirection[1] + z * observerDirection[2] >= 0;
-}
-
-// ─── Spectral class from B-V ─────────────────────────────────────────────────
-function spectralClass(ci) {
-  if (ci < -0.1) return 'O/B';
-  if (ci < 0.2)  return 'A';
-  if (ci < 0.5)  return 'F';
-  if (ci < 0.8)  return 'G';
-  if (ci < 1.2)  return 'K';
-  return 'M';
-}
-
-// Returns null for invalid CI — used in tooltip + estimateRadiusRelativeToSun.
-// NOTE: a copy with a 5772 K fallback (instead of null) lives in useStarData.js for building tempKs[].
-// Update both if the formula changes.
-function estimateTemperatureK(ci) {
-  if (!Number.isFinite(ci)) return null;
-  const t1 = 0.92 * ci + 1.7;
-  const t2 = 0.92 * ci + 0.62;
-  if (t1 <= 0 || t2 <= 0) return null;
-  return 4600 * ((1 / t1) + (1 / t2));
-}
-
-function estimateRadiusRelativeToSun(star) {
-  const temp = estimateTemperatureK(star.ci);
-  if (!temp || !Number.isFinite(temp)) return null;
-  const absMag = star.mag - 5 * (Math.log10(Math.max(star.dist, 0.001)) - 1);
-  const luminosity = Math.pow(10, (4.83 - absMag) / 2.5);
-  if (!Number.isFinite(luminosity) || luminosity <= 0) return null;
-  const tempRatio = temp / 5772;
-  if (!Number.isFinite(tempRatio) || tempRatio <= 0) return null;
-  const radius = Math.sqrt(luminosity) / (tempRatio * tempRatio);
-  return Number.isFinite(radius) && radius > 0 ? radius : null;
-}
-
-function travelYearsAtSpeed(distanceLy, kmPerSec) {
-  const speedOfLightKmSec = 299792.458;
-  if (!Number.isFinite(distanceLy) || distanceLy <= 0) return null;
-  if (!Number.isFinite(kmPerSec) || kmPerSec <= 0) return null;
-  return distanceLy * (speedOfLightKmSec / kmPerSec);
-}
-
-function formatRa(raRad) {
-  const hours = (((raRad * 12) / Math.PI) % 24 + 24) % 24;
-  const h = Math.floor(hours);
-  const mFloat = (hours - h) * 60;
-  const m = Math.floor(mFloat);
-  const s = Math.floor((mFloat - m) * 60);
-  return `${h.toString().padStart(2, '0')}h ${m
-    .toString()
-    .padStart(2, '0')}m ${s.toString().padStart(2, '0')}s`;
-}
-
-function formatDec(decRad) {
-  const deg = (decRad * 180) / Math.PI;
-  const sign = deg < 0 ? '-' : '+';
-  const abs = Math.abs(deg);
-  const d = Math.floor(abs);
-  const mFloat = (abs - d) * 60;
-  const m = Math.floor(mFloat);
-  const s = Math.floor((mFloat - m) * 60);
-  return `${sign}${d.toString().padStart(2, '0')}° ${m
-    .toString()
-    .padStart(2, '0')}′ ${s.toString().padStart(2, '0')}″`;
-}
-
-function visibilityHint(mag) {
-  if (mag <= 1.5) return 'Very bright to naked eye';
-  if (mag <= 3.0) return 'Bright naked-eye star';
-  if (mag <= 6.0) return 'Naked-eye in dark sky';
-  return 'Binocular/telescope target';
-}
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
@@ -336,202 +140,6 @@ function clamp01(value) {
 }
 
 // ─── Tooltip ─────────────────────────────────────────────────────────────────
-function StarTooltip({
-  star,
-  accentColor,
-  constellation,
-  onHighlightConstellation,
-  onClearFocus,
-  isFavorite,
-  onToggleFavorite,
-  onOpenWiki,
-  onShareTarget,
-}) {
-  if (!star) return null;
-  const tooltipName = star.name?.trim() || 'Unnamed star';
-  const distanceLy = star.dist * 3.26156;
-  const ly = distanceLy.toFixed(1);
-  const spec = spectralClass(star.ci);
-  const temp = estimateTemperatureK(star.ci);
-  const absMag = star.mag - 5 * (Math.log10(Math.max(star.dist, 0.001)) - 1);
-  const pmTotal = Math.hypot(star.pmra, star.pmdec);
-  const approxRadiusRsun = estimateRadiusRelativeToSun(star);
-  const earthTechYears = travelYearsAtSpeed(distanceLy, 17);
-  const parkerYears = travelYearsAtSpeed(distanceLy, 176);
-  const lightSpeedYears = distanceLy;
-  const scaleRatio = Math.max(0.24, Math.min(2.15, Math.pow(approxRadiusRsun ?? 1, 0.28)));
-  const brightnessMeter = clamp01((8 - star.mag) / 10);
-  const temperatureMeter = clamp01(((temp ?? 5500) - 2500) / 9500);
-  const distanceMeter = clamp01(Math.log10(star.dist + 1) / 5);
-
-  return (
-    <div
-      className="star-tooltip"
-      style={accentColor ? { '--tooltip-accent': accentColor } : undefined}
-    >
-      <div className="tooltip-header">
-        <div className="tooltip-name-row">
-          <div className="tooltip-name">{tooltipName}</div>
-          <div className="tooltip-header-actions">
-            {star.hip > 0 && <div className="tooltip-id">HIP {star.hip}</div>}
-            {onToggleFavorite && (
-              <button className="tooltip-action-btn" onClick={() => onToggleFavorite(star)}>
-                {isFavorite ? '★ Saved' : '☆ Save'}
-              </button>
-            )}
-            {onClearFocus && (
-              <button className="tooltip-action-btn" onClick={onClearFocus}>
-                Clear
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="tooltip-pill-row">
-          <span className={`tooltip-pill tooltip-pill-spectral spec-${spec}`}>
-            {spec} class
-          </span>
-          <span className="tooltip-pill">{visibilityHint(star.mag)}</span>
-          <span className="tooltip-pill tooltip-pill-dist">{ly} ly</span>
-        </div>
-      </div>
-
-      <div className="tooltip-meters">
-        <div className="tooltip-meter">
-          <span>Brightness</span>
-          <div className="tooltip-meter-track">
-            <div className="tooltip-meter-fill" style={{ width: `${brightnessMeter * 100}%` }} />
-          </div>
-        </div>
-        <div className="tooltip-meter">
-          <span>Temperature</span>
-          <div className="tooltip-meter-track">
-            <div className="tooltip-meter-fill" style={{ width: `${temperatureMeter * 100}%` }} />
-          </div>
-        </div>
-        <div className="tooltip-meter">
-          <span>Distance</span>
-          <div className="tooltip-meter-track">
-            <div className="tooltip-meter-fill" style={{ width: `${distanceMeter * 100}%` }} />
-          </div>
-        </div>
-      </div>
-
-      <div className="tooltip-section-title">Travel estimate</div>
-      <div className="tooltip-row">
-        <span>At light speed</span>
-        <span>
-          {lightSpeedYears.toFixed(1)} years
-        </span>
-      </div>
-
-      {constellation && onHighlightConstellation && (
-        <button
-          className="tooltip-primary-btn"
-          onClick={() => onHighlightConstellation(constellation.id)}
-        >
-          Highlight {constellation.label}
-        </button>
-      )}
-
-      <details className="tooltip-details">
-        <summary>More details</summary>
-        <div className="tooltip-row">
-          <span>RA / Dec</span>
-          <span>
-            {formatRa(star.ra)} / {formatDec(star.dec)}
-          </span>
-        </div>
-        <div className="tooltip-row">
-          <span>Apparent mag</span>
-          <span>m {star.mag.toFixed(2)}</span>
-        </div>
-        <div className="tooltip-row">
-          <span>Absolute mag</span>
-          <span>M {absMag.toFixed(2)}</span>
-        </div>
-        <div className="tooltip-row">
-          <span>Proper motion</span>
-          <span>{pmTotal.toFixed(1)} mas/yr</span>
-        </div>
-        <div className="tooltip-row">
-          <span>Color index</span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span
-              style={{
-                display: 'inline-block',
-                width: 12,
-                height: 12,
-                borderRadius: '50%',
-                background: `hsl(${Math.round(220 - star.ci * 60)},80%,75%)`,
-                border: '1px solid rgba(255,255,255,0.18)',
-              }}
-            />
-            B-V {star.ci.toFixed(2)}
-          </span>
-        </div>
-        {constellation && (
-          <div className="tooltip-row">
-            <span>Constellation</span>
-            <span>{constellation.label}</span>
-          </div>
-        )}
-        {parkerYears && (
-          <div className="tooltip-row">
-            <span>At fastest probe</span>
-            <span>{Math.round(parkerYears).toLocaleString()} years</span>
-          </div>
-        )}
-        {earthTechYears && (
-          <div className="tooltip-row">
-            <span>At Earth craft speed</span>
-            <span>{Math.round(earthTechYears).toLocaleString()} years</span>
-          </div>
-        )}
-        {approxRadiusRsun && (
-          <div className="size-compare">
-            <div className="size-compare-label">
-              Radius estimate vs Sun: {approxRadiusRsun.toFixed(2)}x
-            </div>
-            <div className="size-compare-orbs">
-              <div className="size-compare-item">
-                <div className="size-orb sun" />
-                <small>Sun</small>
-              </div>
-              <div className="size-compare-item">
-                <div
-                  className="size-orb star"
-                  style={{
-                    transform: `scale(${scaleRatio})`,
-                    background: accentColor || '#ffd27a',
-                  }}
-                />
-                <small>This star</small>
-              </div>
-            </div>
-          </div>
-        )}
-      </details>
-
-      <div className="tooltip-actions-row">
-        {onOpenWiki && (
-          <button className="tooltip-action-btn" onClick={() => onOpenWiki(tooltipName)}>
-            Wiki
-          </button>
-        )}
-        {onShareTarget && (
-          <button className="tooltip-action-btn" onClick={() => onShareTarget({
-            kind: 'star',
-            id: star.idx,
-            label: tooltipName,
-          })}
-          >
-            Share view
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
 
 function ConstellationTooltip({
   constellation,
@@ -1565,61 +1173,6 @@ const StarScene = memo(function StarScene({
 });
 
 // Build endpoint-to-star-index lookup for dynamic IAU line morphing
-function buildIauStarIndexMap(data) {
-  if (!data?.count) return null;
-  const n = data.count;
-  const sortedByRa = new Int32Array(n);
-  for (let i = 0; i < n; i++) sortedByRa[i] = i;
-  sortedByRa.sort((a, b) => data.raRads[a] - data.raRads[b]);
-  const sortedRaVals = new Float64Array(n);
-  for (let i = 0; i < n; i++) sortedRaVals[i] = data.raRads[sortedByRa[i]];
-  const starXYZ = new Float64Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    const ra = data.raRads[i], dec = data.decRads[i];
-    starXYZ[i * 3]     = Math.cos(dec) * Math.cos(ra);
-    starXYZ[i * 3 + 1] = Math.cos(dec) * Math.sin(ra);
-    starXYZ[i * 3 + 2] = Math.sin(dec);
-  }
-  const map = new Map();
-  const findStar = (x, y, z) => {
-    const ra = Math.atan2(y, x);
-    const raNorm = ra < 0 ? ra + 2 * Math.PI : ra;
-    const raWindow = 0.15;
-    let lo = 0, hi = n;
-    while (lo < hi) { const mid = (lo + hi) >>> 1; if (sortedRaVals[mid] < raNorm - raWindow) lo = mid + 1; else hi = mid; }
-    const start = lo;
-    lo = 0; hi = n;
-    while (lo < hi) { const mid = (lo + hi) >>> 1; if (sortedRaVals[mid] <= raNorm + raWindow) lo = mid + 1; else hi = mid; }
-    const end = lo;
-    let bestIdx = -1, bestDot = 0.9998;
-    for (let si = start; si < end; si++) {
-      const si2 = sortedByRa[si];
-      const dot = x * starXYZ[si2 * 3] + y * starXYZ[si2 * 3 + 1] + z * starXYZ[si2 * 3 + 2];
-      if (dot > bestDot) { bestDot = dot; bestIdx = si2; }
-    }
-    return bestIdx;
-  };
-  for (const segs of Object.values(IAU_LINES_BY_ID)) {
-    for (let i = 0; i < segs.length; i += 3) {
-      const x = segs[i], y = segs[i + 1], z = segs[i + 2];
-      const key = `${Math.round(x * 10000)},${Math.round(y * 10000)},${Math.round(z * 10000)}`;
-      if (!map.has(key)) map.set(key, findStar(x, y, z));
-    }
-  }
-  return map;
-}
-
-function buildEndpointIndices(segsFlat, iauStarIndexMap) {
-  if (!segsFlat?.length || !iauStarIndexMap) return null;
-  const count = segsFlat.length / 3;
-  const indices = new Int32Array(count);
-  for (let i = 0; i < count; i++) {
-    const x = segsFlat[i * 3], y = segsFlat[i * 3 + 1], z = segsFlat[i * 3 + 2];
-    const key = `${Math.round(x * 10000)},${Math.round(y * 10000)},${Math.round(z * 10000)}`;
-    indices[i] = iauStarIndexMap.get(key) ?? -1;
-  }
-  return indices;
-}
 
 // ─── App ──────────────────────────────────────────────────────────────────────
 export default function App() {
@@ -2252,10 +1805,10 @@ export default function App() {
   const handleToggleFavoriteStar = useCallback((star) => {
     if (!star) return;
     setFavorites((prev) => {
-      const exists = prev.stars.some((entry) => entry.idx === star.idx);
+      const exists = prev.stars.some((entry) => entry.hip === star.hip);
       const stars = exists
-        ? prev.stars.filter((entry) => entry.idx !== star.idx)
-        : [...prev.stars, { idx: star.idx, name: star.name, hip: star.hip }];
+        ? prev.stars.filter((entry) => entry.hip !== star.hip)
+        : [...prev.stars, { hip: star.hip, name: star.name }];
       return { ...prev, stars };
     });
   }, []);
@@ -2388,7 +1941,7 @@ export default function App() {
     return rgbToCss(getStarColorRGB(colorMode, data, activeStar.idx));
   }, [colorMode, data, activeStar]);
   const isActiveStarFavorite = useMemo(
-    () => Boolean(activeStar && favorites.stars.some((entry) => entry.idx === activeStar.idx)),
+    () => Boolean(activeStar && favorites.stars.some((entry) => entry.hip === activeStar.hip)),
     [activeStar, favorites.stars]
   );
   const isSelectedConstellationFavorite = useMemo(
@@ -2402,11 +1955,11 @@ export default function App() {
   const favoriteItems = useMemo(() => {
     const starItems = favorites.stars
       .map((entry) => {
-        const star = namedStars.find((candidate) => candidate.idx === entry.idx);
+        const star = namedStars.find((candidate) => candidate.hip === entry.hip);
         if (!star) return null;
         return {
           type: 'star',
-          id: String(star.idx),
+          id: String(star.hip),
           label: star.name,
           payload: star,
         };

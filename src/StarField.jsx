@@ -632,15 +632,11 @@ export function StarField({
           if (!isVisibleByFilters(a, morphRef.current) || !isVisibleByFilters(b, morphRef.current)) {
             continue;
           }
-          const pa = computeStarPosition(data, a, timeOffset, morphRef.current);
-          const pb = computeStarPosition(data, b, timeOffset, morphRef.current);
-          if (!pa || !pb) continue;
-          arr[ptr++] = pa[0];
-          arr[ptr++] = pa[1];
-          arr[ptr++] = pa[2];
-          arr[ptr++] = pb[0];
-          arr[ptr++] = pb[1];
-          arr[ptr++] = pb[2];
+          if (!data || a < 0 || a >= data.count || b < 0 || b >= data.count) continue;
+          // Use clamped variant to prevent lines from shooting behind the camera at high morph.
+          fillStarPositionClamped(data, a, timeOffset, morphRef.current, arr, ptr);
+          fillStarPositionClamped(data, b, timeOffset, morphRef.current, arr, ptr + 3);
+          ptr += 6;
         }
         while (ptr < arr.length) arr[ptr++] = 0;
         constellationPositionAttrRef.current.needsUpdate = true;

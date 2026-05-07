@@ -1501,13 +1501,26 @@ details.control-group:not([open]) > summary.control-label::after {
 
 @media (max-width: 640px) {
   .control-panel {
-    width: calc(100vw - 12px);
-    left: 6px;
-    right: 6px;
+    width: calc(100vw - 16px);
+    left: 8px;
+    right: 8px;
     top: auto;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
-    max-height: 62vh;
-    border-radius: 14px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 4px);
+    max-height: 54vh;
+    border-radius: 12px;
+  }
+
+  .tab-content {
+    padding: 10px 8px;
+    gap: 8px;
+  }
+
+  .tab-panel-title {
+    font-size: 15px;
+  }
+
+  .tab-primer {
+    display: none;
   }
 
   .panel-status-row span {
@@ -1523,9 +1536,9 @@ details.control-group:not([open]) > summary.control-label::after {
   }
 
   .toggle-btn {
-    font-size: 12px;
-    padding: 9px 8px;
-    min-height: 40px;
+    font-size: 11px;
+    padding: 7px 7px;
+    min-height: 36px;
   }
 
   .milestone-grid {
@@ -1533,16 +1546,24 @@ details.control-group:not([open]) > summary.control-label::after {
   }
 
   .tab-bar {
-    width: 56px;
-    min-width: 56px;
-    padding: 10px 0;
-    gap: 6px;
+    width: 48px;
+    min-width: 48px;
+    padding: 8px 0;
+    gap: 4px;
   }
 
   .tab-btn {
-    width: 48px;
-    height: 48px;
-    border-radius: 12px;
+    width: 40px;
+    height: 42px;
+    border-radius: 10px;
+  }
+
+  .tab-icon {
+    font-size: 16px;
+  }
+
+  .tab-label {
+    display: none;
   }
 
   .slider::-webkit-slider-thumb {
@@ -1560,11 +1581,11 @@ details.control-group:not([open]) > summary.control-label::after {
   .zodiac-chip,
   .hem-chip,
   .highlight-all-btn {
-    min-height: 38px;
+    min-height: 34px;
   }
 
   .universal-touchpad {
-    height: 185px;
+    height: 140px;
   }
 
   .star-tooltip {

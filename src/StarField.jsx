@@ -279,6 +279,7 @@ export function StarField({
   const materialRef = useRef();
   const constellationPositionAttrRef = useRef();
   const selectedConstellationPositionAttrRef = useRef();
+  const constellationCompactMapRef = useRef([]); // Maps compacted index to original pairIndex
   const constellationMaterialRef = useRef();
   const selectedConstellationMaterialRef = useRef();
   const hoverRingRef = useRef();
@@ -667,6 +668,7 @@ export function StarField({
         if (constellationMaterialRef.current) constellationMaterialRef.current.opacity = 0;
       } else {
         const arr = constellationPositionAttrRef.current.array;
+        const compactMap = [];
         let ptr = 0;
         for (let i = 0; i < constellationPairs.length; i++) {
           const [a, b] = constellationPairs[i];
@@ -674,11 +676,13 @@ export function StarField({
             continue;
           }
           if (!data || a < 0 || a >= data.count || b < 0 || b >= data.count) continue;
+          compactMap.push(i); // Track original pair index
           // Use clamped variant to prevent lines from shooting behind the camera at high morph.
           fillStarPositionClamped(data, a, timeOffset, morphRef.current, arr, ptr);
           fillStarPositionClamped(data, b, timeOffset, morphRef.current, arr, ptr + 3);
           ptr += 6;
         }
+        constellationCompactMapRef.current = compactMap;
         while (ptr < arr.length) arr[ptr++] = 0;
         constellationPositionAttrRef.current.needsUpdate = true;
         if (constellationMaterialRef.current) {
@@ -1144,18 +1148,30 @@ export function StarField({
   }, [data, getBestVisibleHit, suppressClickUntil]);
 
   const getConstellationFromLineHit = useCallback((e) => {
-    if (!derivedConstellationModel.pairToConstellation.length) return null;
+    if (!derivedConstellationModel.pairToConstellation.length) {
+      return null;
+    }
+    
+    // Use raycaster to find any lineSegments hit
     const hit = e.intersections?.find((entry) => entry.object?.type === 'LineSegments');
-    if (!hit || hit.index == null) return null;
-    const pairIndex = hit.index < constellationPairs.length
-      ? hit.index
-      : Math.floor(hit.index / 2);
-    const constellationId = derivedConstellationModel.pairToConstellation[pairIndex];
+    if (!hit || hit.index == null) {
+      return null;
+    }
+    
+    // Map the hit index from compacted geometry to original pair index
+    const compactMap = constellationCompactMapRef.current;
+    const originalPairIndex = compactMap[hit.index];
+    
+    if (originalPairIndex == null) {
+      return null;
+    }
+    
+    const constellationId = derivedConstellationModel.pairToConstellation[originalPairIndex];
     if (!constellationId) return null;
+    
     const constellation = constellationById.get(constellationId);
-    if (!constellation) return null;
-    return constellation;
-  }, [constellationById, constellationPairs.length, derivedConstellationModel]);
+    return constellation || null;
+  }, [constellationById, derivedConstellationModel]);
 
   const handleConstellationPointerMove = useCallback((e) => {
     if (!showConstellations || !onHoverConstellationRef.current) return;
@@ -1485,3 +1501,4 @@ export function StarField({
     </group>
   );
 }
+export default StarField;

@@ -903,6 +903,7 @@ export default function App() {
 
   const handleHoverConstellationFromScene = useCallback((constellation) => {
     const nextId = constellation?.id ?? null;
+    console.debug('[asterism-hover]', nextId);
     setHoveredConstellationId((prev) => (prev === nextId ? prev : nextId));
     if (nextId) {
       setHoveredStar(null);

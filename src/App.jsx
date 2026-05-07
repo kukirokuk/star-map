@@ -193,12 +193,14 @@ const StarScene = memo(function StarScene({
   showConstellations,
   selectedStarIndex,
   selectedConstellationId,
+  hoveredConstellationId,
   hoveredStarIndex,
   isCameraInteracting,
   suppressClickUntil,
   handleHover,
   handleSelectStar,
   handleSelectConstellation,
+  handleHoverConstellation,
   handleBackgroundPress,
   backgroundColor,
   shimmerIntensity,
@@ -257,12 +259,14 @@ const StarScene = memo(function StarScene({
           showConstellations={showConstellations}
           selectedStarIndex={selectedStarIndex}
           selectedConstellationId={selectedConstellationId}
+          hoveredConstellationId={hoveredConstellationId}
           hoveredStarIndex={hoveredStarIndex}
           hoverEnabled={!isCameraInteracting}
           suppressClickUntil={suppressClickUntil}
           onHoverStar={handleHover}
           onSelectStar={handleSelectStar}
           onSelectConstellation={handleSelectConstellation}
+          onHoverConstellation={handleHoverConstellation}
           paused={paused}
           shimmerIntensity={shimmerIntensity}
           starIntensity={starIntensity}
@@ -327,6 +331,7 @@ export default function App() {
   const [hoveredStar, setHoveredStar] = useState(null);
   const [selectedStar, setSelectedStar] = useState(null);
   const [selectedConstellationId, setSelectedConstellationId] = useState(null);
+  const [hoveredConstellationId, setHoveredConstellationId] = useState(null);
   const [selectedIauConstellationId, setSelectedIauConstellationId] = useState(
     typeof presetSettings.selectedIauConstellationId === 'string'
       ? presetSettings.selectedIauConstellationId
@@ -528,6 +533,16 @@ export default function App() {
     () => (selectedConstellationId ? constellationById.get(selectedConstellationId) ?? null : null),
     [constellationById, selectedConstellationId]
   );
+  const hoveredConstellation = useMemo(
+    () => (
+      hoveredConstellationId
+        ? constellationById.get(hoveredConstellationId) ?? null
+        : null
+    ),
+    [constellationById, hoveredConstellationId]
+  );
+  const activeConstellationHover = showConstellations ? hoveredConstellation : null;
+  const activeConstellationTooltip = selectedConstellation ?? activeConstellationHover;
   const observerDirection = useMemo(
     () => getObserverDirection(observerLocation.lat, observerLocation.lon, new Date(observerTimestamp)),
     [observerLocation.lat, observerLocation.lon, observerTimestamp]
@@ -820,6 +835,7 @@ export default function App() {
     setIsCameraInteracting(active);
     if (active) {
       setHoveredStar(null);
+      setHoveredConstellationId(null);
       return;
     }
     setClickSuppressionUntil(performance.now() + 240);
@@ -839,6 +855,7 @@ export default function App() {
   const handleSelectHighlightedStar = useCallback((star) => {
     setSelectedStar(star);
     setSelectedConstellationId(null);
+    setHoveredConstellationId(null);
     setSelectedIauConstellationId(null);
     setHoveredStar(star);
     registerObservation({
@@ -850,6 +867,7 @@ export default function App() {
 
   const handleSelectConstellationFromScene = useCallback((constellation) => {
     setSelectedConstellationId(constellation.id);
+    setHoveredConstellationId(null);
     setSelectedIauConstellationId(null);
     setSelectedStar(null);
     setHoveredStar(null);
@@ -862,6 +880,7 @@ export default function App() {
 
   const handleHighlightConstellation = useCallback((constellationId) => {
     setSelectedConstellationId(constellationId);
+    setHoveredConstellationId(null);
     setSelectedIauConstellationId(null);
     setSelectedStar(null);
     setHoveredStar(null);
@@ -878,7 +897,16 @@ export default function App() {
   const handleClearFocus = useCallback(() => {
     setSelectedStar(null);
     setSelectedConstellationId(null);
+    setHoveredConstellationId(null);
     setSelectedIauConstellationId(null);
+  }, []);
+
+  const handleHoverConstellationFromScene = useCallback((constellation) => {
+    const nextId = constellation?.id ?? null;
+    setHoveredConstellationId((prev) => (prev === nextId ? prev : nextId));
+    if (nextId) {
+      setHoveredStar(null);
+    }
   }, []);
 
   const handleSelectThemePreset = useCallback((presetId) => {
@@ -905,6 +933,7 @@ export default function App() {
     setConstellationOffscreen(null);
     setSelectedStar(null);
     setSelectedConstellationId(null);
+    setHoveredConstellationId(null);
     registerObservation({
       kind: 'constellation',
       id: `iau-${constellation.id}`,
@@ -1049,7 +1078,7 @@ export default function App() {
     visibleFromEarthOnly,
   ]);
 
-  const activeStar = selectedConstellation || selectedIauConstellation
+  const activeStar = activeConstellationTooltip || selectedIauConstellation
     ? null
     : (selectedStar ?? hoveredStar);
   const activeStarConstellation = useMemo(() => {
@@ -1059,12 +1088,12 @@ export default function App() {
     return constellationById.get(constellationId) ?? null;
   }, [activeStar, constellationById, constellationModel.starToConstellation]);
 
-  const selectedConstellationStars = useMemo(() => {
-    if (!selectedConstellation) return [];
-    return selectedConstellation.starIndexes
+  const activeConstellationStars = useMemo(() => {
+    if (!activeConstellationTooltip) return [];
+    return activeConstellationTooltip.starIndexes
       .map((idx) => buildStarInfo(idx))
       .filter(Boolean);
-  }, [selectedConstellation, buildStarInfo]);
+  }, [activeConstellationTooltip, buildStarInfo]);
 
   const activeTooltipAccent = useMemo(() => {
     if (!data || !activeStar) return null;
@@ -1144,12 +1173,14 @@ export default function App() {
           showConstellations={showConstellations}
           selectedStarIndex={selectedStarIndex}
           selectedConstellationId={selectedConstellationId}
+          hoveredConstellationId={hoveredConstellationId}
           hoveredStarIndex={hoveredStar?.idx ?? null}
           isCameraInteracting={isCameraInteracting}
           suppressClickUntil={clickSuppressionUntil}
           handleHover={handleHover}
           handleSelectStar={handleSelectHighlightedStar}
           handleSelectConstellation={handleSelectConstellationFromScene}
+          handleHoverConstellation={handleHoverConstellationFromScene}
           handleBackgroundPress={handleClearFocus}
           backgroundColor={appearance.backgroundColor}
           shimmerIntensity={appearance.shimmerIntensity}
@@ -1229,19 +1260,20 @@ export default function App() {
         />
       )}
 
-      {webglStatus.supported && selectedConstellation && (
+      {webglStatus.supported && activeConstellationTooltip && (
         <ConstellationTooltip
-          constellation={selectedConstellation}
-          starsInConstellation={selectedConstellationStars}
-          onClearFocus={handleClearFocus}
-          isFavorite={isSelectedConstellationFavorite}
-          onToggleFavorite={handleToggleFavoriteConstellation}
-          onShareTarget={handleShareTarget}
+          constellation={activeConstellationTooltip}
+          starsInConstellation={activeConstellationStars}
+          mode={selectedConstellation ? 'selected' : 'hovered'}
+          onClearFocus={selectedConstellation ? handleClearFocus : null}
+          isFavorite={selectedConstellation ? isSelectedConstellationFavorite : false}
+          onToggleFavorite={selectedConstellation ? handleToggleFavoriteConstellation : null}
+          onShareTarget={selectedConstellation ? handleShareTarget : null}
           onOpenWiki={handleOpenWiki}
         />
       )}
 
-      {webglStatus.supported && !selectedConstellation && (
+      {webglStatus.supported && !activeConstellationTooltip && (
         <StarTooltip
           star={activeStar}
           accentColor={activeTooltipAccent}

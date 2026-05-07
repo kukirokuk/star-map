@@ -77,6 +77,10 @@ function fillStarPosition(data, idx, timeOffset, morph, arr, off) {
 // following the star's angular position (and partial depth) through the morph.
 const _IAU_LINE_MAX_R = 1.45;
 const _IAU_LINE_MAX_R2 = _IAU_LINE_MAX_R * _IAU_LINE_MAX_R;
+const LABEL_FADE_NEAR = 120;
+const LABEL_FADE_FAR = 520;
+const LABEL_SCALE_MIN = 0.12;
+const LABEL_SCALE_MAX = 1;
 function fillStarPositionClamped(data, idx, timeOffset, morph, arr, off) {
   fillStarPosition(data, idx, timeOffset, morph, arr, off);
   const x = arr[off], y = arr[off + 1], z = arr[off + 2];
@@ -84,6 +88,29 @@ function fillStarPositionClamped(data, idx, timeOffset, morph, arr, off) {
   if (len2 > _IAU_LINE_MAX_R2) {
     const s = _IAU_LINE_MAX_R / Math.sqrt(len2);
     arr[off] = x * s; arr[off + 1] = y * s; arr[off + 2] = z * s;
+  }
+}
+
+function applyLabelCameraPresentation(label, distanceToCamera, cameraWorldPosition) {
+  const visibility = THREE.MathUtils.smoothstep(distanceToCamera, LABEL_FADE_NEAR, LABEL_FADE_FAR);
+  if (visibility <= 0.02) {
+    label.visible = false;
+    return;
+  }
+  label.visible = true;
+  label.lookAt(cameraWorldPosition);
+  label.scale.setScalar(
+    THREE.MathUtils.lerp(LABEL_SCALE_MIN, LABEL_SCALE_MAX, visibility)
+  );
+  if (label.material) {
+    if (!label.userData.labelMaterialReady) {
+      label.material.transparent = true;
+      label.material.side = THREE.FrontSide;
+      label.material.depthWrite = false;
+      label.material.needsUpdate = true;
+      label.userData.labelMaterialReady = true;
+    }
+    label.material.opacity = visibility;
   }
 }
 
@@ -221,11 +248,13 @@ export function StarField({
   showConstellations,
   selectedStarIndex,
   selectedConstellationId,
+  hoveredConstellationId,
   hoveredStarIndex,
   hoverEnabled,
   onHoverStar,
   onSelectStar,
   onSelectConstellation,
+  onHoverConstellation,
   paused,
   shimmerIntensity = 1,
   starIntensity = 1,
@@ -272,6 +301,7 @@ export function StarField({
   const pendingHoverSinceRef = useRef(0);
   const onSelectRef = useRef(onSelectStar);
   const onSelectConstellationRef = useRef(onSelectConstellation);
+  const onHoverConstellationRef = useRef(onHoverConstellation);
   const pickLocalPosRef = useRef(new THREE.Vector3());
   const pickWorldPosRef = useRef(new THREE.Vector3());
   const pickScreenPosRef = useRef(new THREE.Vector3());
@@ -284,6 +314,7 @@ export function StarField({
   const hoverClearDeadlineRef = useRef(0);
   const cameraRightRef = useRef(new THREE.Vector3(1, 0, 0));
   const cameraUpRef = useRef(new THREE.Vector3(0, 1, 0));
+  const labelWorldPosRef = useRef(new THREE.Vector3());
   const pointerDownClientRef = useRef({ x: 0, y: 0 });
   const iauAllLinesRef = useRef();
   const iauSelectedLinesRef = useRef();
@@ -315,6 +346,15 @@ export function StarField({
     ),
     [constellationById, selectedConstellationId]
   );
+  const hoveredConstellation = useMemo(
+    () => (
+      hoveredConstellationId
+        ? constellationById.get(hoveredConstellationId) ?? null
+        : null
+    ),
+    [constellationById, hoveredConstellationId]
+  );
+  const activeConstellation = selectedConstellation ?? (showConstellations ? hoveredConstellation : null);
   const iauSelectedUniqueIndexes = useMemo(() => {
     if (!iauSelectedLineIndexPairs?.length) return [];
     const seen = new Set();
@@ -337,6 +377,7 @@ export function StarField({
   useEffect(() => { onHoverRef.current = onHoverStar; }, [onHoverStar]);
   useEffect(() => { onSelectRef.current = onSelectStar; }, [onSelectStar]);
   useEffect(() => { onSelectConstellationRef.current = onSelectConstellation; }, [onSelectConstellation]);
+  useEffect(() => { onHoverConstellationRef.current = onHoverConstellation; }, [onHoverConstellation]);
   useEffect(() => { onConstellationOffscreenRef.current = onConstellationOffscreen; }, [onConstellationOffscreen]);
   useEffect(() => { iauLabelRefs.current = []; }, [selectedIauConstellationId]);
 
@@ -620,7 +661,7 @@ export function StarField({
       groupRef.current.rotation.y = rotRef.current;
     }
 
-    const shouldDrawConstellations = showConstellations || Boolean(selectedConstellation);
+    const shouldDrawConstellations = showConstellations || Boolean(activeConstellation);
     if (constellationPositionAttrRef.current?.array && constellationPairs.length > 0) {
       if (!shouldDrawConstellations) {
         if (constellationMaterialRef.current) constellationMaterialRef.current.opacity = 0;
@@ -650,13 +691,13 @@ export function StarField({
 
     if (selectedConstellationPositionAttrRef.current?.array) {
       const arr = selectedConstellationPositionAttrRef.current.array;
-      if (!selectedConstellation || selectedConstellation.pairIndexes.length === 0) {
+      if (!activeConstellation || activeConstellation.pairIndexes.length === 0) {
         arr.fill(0);
         selectedConstellationPositionAttrRef.current.needsUpdate = true;
         if (selectedConstellationMaterialRef.current) selectedConstellationMaterialRef.current.opacity = 0;
       } else {
         let ptr = 0;
-        for (const pairIndex of selectedConstellation.pairIndexes) {
+        for (const pairIndex of activeConstellation.pairIndexes) {
           const [a, b] = constellationPairs[pairIndex] ?? [];
           if (a == null || b == null) continue;
           if (!isVisibleByFilters(a, morphRef.current) || !isVisibleByFilters(b, morphRef.current)) {
@@ -675,7 +716,7 @@ export function StarField({
         while (ptr < arr.length) arr[ptr++] = 0;
         selectedConstellationPositionAttrRef.current.needsUpdate = true;
         if (selectedConstellationMaterialRef.current) {
-          selectedConstellationMaterialRef.current.opacity = 0.34;
+          selectedConstellationMaterialRef.current.opacity = selectedConstellation ? 0.34 : 0.24;
         }
       }
     }
@@ -748,7 +789,10 @@ export function StarField({
           pos[1] + cameraRightRef.current.y * 0.022 + (pos[1] / mag) * 0.016,
           pos[2] + cameraRightRef.current.z * 0.022 + (pos[2] / mag) * 0.016
         );
-        label.quaternion.copy(camera.quaternion);
+        labelWorldPosRef.current.copy(label.position);
+        groupRef.current.localToWorld(labelWorldPosRef.current);
+        const distanceToCamera = labelWorldPosRef.current.distanceTo(camera.position);
+        applyLabelCameraPresentation(label, distanceToCamera, camera.position);
       }
     }
 
@@ -933,13 +977,13 @@ export function StarField({
       }
     }
 
-    if (selectedConstellation) {
+    if (activeConstellation) {
       cameraRightRef.current.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
       cameraUpRef.current.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
       for (let i = 0; i < constellationMarkerRefs.current.length; i++) {
         const marker = constellationMarkerRefs.current[i];
         const label = constellationLabelRefs.current[i];
-        const starIndex = selectedConstellation.starIndexes[i];
+        const starIndex = activeConstellation.starIndexes[i];
         if (!marker || starIndex == null || !isVisibleByFilters(starIndex, morphRef.current)) {
           if (marker) marker.visible = false;
           if (label) label.visible = false;
@@ -975,7 +1019,10 @@ export function StarField({
             labelY + (markerPosition[1] / magnitude) * 0.014,
             labelZ + (markerPosition[2] / magnitude) * 0.014
           );
-          label.quaternion.copy(camera.quaternion);
+          labelWorldPosRef.current.copy(label.position);
+          groupRef.current.localToWorld(labelWorldPosRef.current);
+          const distanceToCamera = labelWorldPosRef.current.distanceTo(camera.position);
+          applyLabelCameraPresentation(label, distanceToCamera, camera.position);
         }
       }
     }
@@ -987,6 +1034,7 @@ export function StarField({
         lastHoverIdxRef.current = null;
         onHoverRef.current?.(null);
       }
+      onHoverConstellationRef.current?.(null);
       return;
     }
     const now = performance.now();
@@ -1002,6 +1050,7 @@ export function StarField({
 
     const idx = getBestVisibleHit(e);
     if (idx == null) {
+      onHoverConstellationRef.current?.(null);
       pendingHoverIdxRef.current = null;
       pendingHoverSinceRef.current = 0;
       if (lastHoverIdxRef.current != null) {
@@ -1038,7 +1087,35 @@ export function StarField({
     const dec = data.decRads[idx];
     const name = data.namesMap[hip] || (hip > 0 ? `HIP ${hip}` : `Star #${idx + 1}`);
     onHoverRef.current?.({ idx, name, dist, mag, ci, hip, pmra, pmdec, ra, dec });
-  }, [data, getBestVisibleHit, hoverEnabled]);
+    if (!showConstellations || selectedConstellationId) {
+      onHoverConstellationRef.current?.(null);
+      return;
+    }
+    const constellationId = derivedConstellationModel.starToConstellation[idx];
+    if (!constellationId) {
+      onHoverConstellationRef.current?.(null);
+      return;
+    }
+    const constellation = constellationById.get(constellationId);
+    if (!constellation) {
+      onHoverConstellationRef.current?.(null);
+      return;
+    }
+    onHoverConstellationRef.current?.({
+      id: constellation.id,
+      label: constellation.label,
+      starIndexes: constellation.starIndexes,
+      pairIndexes: constellation.pairIndexes,
+    });
+  }, [
+    constellationById,
+    data,
+    derivedConstellationModel.starToConstellation,
+    getBestVisibleHit,
+    hoverEnabled,
+    selectedConstellationId,
+    showConstellations,
+  ]);
 
   const handlePointClick = useCallback((e) => {
     if (!data) return;
@@ -1066,16 +1143,42 @@ export function StarField({
     });
   }, [data, getBestVisibleHit, suppressClickUntil]);
 
-  const handleConstellationClick = useCallback((e) => {
-    if (!onSelectConstellationRef.current || !derivedConstellationModel.pairToConstellation.length) return;
+  const getConstellationFromLineHit = useCallback((e) => {
+    if (!derivedConstellationModel.pairToConstellation.length) return null;
     const hit = e.intersections?.find((entry) => entry.object?.type === 'LineSegments');
-    if (!hit || hit.index == null) return;
+    if (!hit || hit.index == null) return null;
     const pairIndex = hit.index < constellationPairs.length
       ? hit.index
       : Math.floor(hit.index / 2);
     const constellationId = derivedConstellationModel.pairToConstellation[pairIndex];
-    if (!constellationId) return;
+    if (!constellationId) return null;
     const constellation = constellationById.get(constellationId);
+    if (!constellation) return null;
+    return constellation;
+  }, [constellationById, constellationPairs.length, derivedConstellationModel]);
+
+  const handleConstellationPointerMove = useCallback((e) => {
+    if (!showConstellations || !onHoverConstellationRef.current) return;
+    const constellation = getConstellationFromLineHit(e);
+    if (!constellation) {
+      onHoverConstellationRef.current(null);
+      return;
+    }
+    onHoverConstellationRef.current({
+      id: constellation.id,
+      label: constellation.label,
+      starIndexes: constellation.starIndexes,
+      pairIndexes: constellation.pairIndexes,
+    });
+  }, [getConstellationFromLineHit, showConstellations]);
+
+  const handleConstellationPointerLeave = useCallback(() => {
+    onHoverConstellationRef.current?.(null);
+  }, []);
+
+  const handleConstellationClick = useCallback((e) => {
+    if (!onSelectConstellationRef.current) return;
+    const constellation = getConstellationFromLineHit(e);
     if (!constellation) return;
     e.stopPropagation();
     onSelectConstellationRef.current({
@@ -1084,13 +1187,15 @@ export function StarField({
       starIndexes: constellation.starIndexes,
       pairIndexes: constellation.pairIndexes,
     });
-  }, [constellationById, constellationPairs.length, derivedConstellationModel]);
+    onHoverConstellationRef.current?.(null);
+  }, [getConstellationFromLineHit]);
 
   const handlePointerLeave = useCallback(() => {
     if (lastHoverIdxRef.current != null) {
       lastHoverIdxRef.current = null;
       onHoverRef.current?.(null);
     }
+    onHoverConstellationRef.current?.(null);
     pendingHoverIdxRef.current = null;
     pendingHoverSinceRef.current = 0;
     hoverClearDeadlineRef.current = 0;
@@ -1157,7 +1262,12 @@ export function StarField({
       </mesh>
 
       {constellationPairs.length > 0 && (
-        <lineSegments renderOrder={2} onClick={handleConstellationClick}>
+        <lineSegments
+          renderOrder={2}
+          onClick={handleConstellationClick}
+          onPointerMove={showConstellations ? handleConstellationPointerMove : undefined}
+          onPointerLeave={showConstellations ? handleConstellationPointerLeave : undefined}
+        >
           <bufferGeometry>
             <bufferAttribute
               ref={constellationPositionAttrRef}
@@ -1333,8 +1443,8 @@ export function StarField({
         </>
       )}
 
-      {selectedConstellation?.starIndexes.map((starIndex, markerIndex) => (
-        <group key={`constellation-item-${selectedConstellation.id}-${starIndex}`}>
+      {activeConstellation?.starIndexes.map((starIndex, markerIndex) => (
+        <group key={`constellation-item-${activeConstellation.id}-${starIndex}`}>
           <mesh
             ref={(el) => {
               constellationMarkerRefs.current[markerIndex] = el;

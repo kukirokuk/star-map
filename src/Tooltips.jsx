@@ -1,6 +1,7 @@
 export function ConstellationTooltip({
   constellation,
   starsInConstellation,
+  mode = 'selected',
   onClearFocus,
   isFavorite,
   onToggleFavorite,
@@ -18,7 +19,7 @@ export function ConstellationTooltip({
         <div className="tooltip-name-row">
           <div className="tooltip-name">{constellation.label}</div>
           <div className="tooltip-header-actions">
-            <div className="tooltip-id">Selected constellation</div>
+            <div className="tooltip-id">{mode === 'hovered' ? 'Hovered asterism' : 'Selected constellation'}</div>
             {onToggleFavorite && (
               <button className="tooltip-action-btn" onClick={() => onToggleFavorite(constellation)}>
                 {isFavorite ? '★ Saved' : '☆ Save'}

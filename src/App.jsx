@@ -226,7 +226,7 @@ const StarScene = memo(function StarScene({
       camera={{ position: [0, 0, 760], fov: 58, near: 0.1, far: 40000 }}
       gl={{ antialias: false, alpha: false, powerPreference: 'default' }}
       raycaster={{ params: { Points: { threshold: 0.045 }, Line: { threshold: 0.022 } } }}
-      style={{ background: backgroundColor }}
+      style={{ background: backgroundColor, touchAction: 'none' }}
       onPointerMissed={handleBackgroundPress}
     >
       <CameraController

@@ -93,6 +93,9 @@ export function CameraController({
       enablePan={false}
       enableDamping
       dampingFactor={0.06}
+      rotateSpeed={0.85}
+      zoomSpeed={0.9}
+      touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE }}
       minDistance={80}
       maxDistance={25000}
       minPolarAngle={0.08}

@@ -208,7 +208,9 @@ export default memo(function ControlPanel({
   highlightAllZodiac,
   setHighlightAllZodiac,
 }) {
-  const [activeTab, setActiveTab] = useState('explore');
+  const [activeTab, setActiveTab] = useState(() => (
+    typeof window !== 'undefined' && window.innerWidth <= 640 ? 'universal' : 'explore'
+  ));
   const timeYears = Math.round(timeOffset);
   const ly = (maxDistPc * 3.26156).toFixed(0);
   const logVal = Math.log10(maxDistPc);

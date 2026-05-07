@@ -208,6 +208,8 @@ html, body, #root {
   scrollbar-width: thin;
   scrollbar-color: rgba(126, 170, 255, 0.35) transparent;
   min-width: 0;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .universal-touchpad-shell {
@@ -1458,8 +1460,13 @@ details.control-group:not([open]) > summary.control-label::after {
 
 @media (max-width: 640px) {
   .control-panel {
-    width: calc(100vw - 20px);
-    max-height: 58vh;
+    width: calc(100vw - 12px);
+    left: 6px;
+    right: 6px;
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
+    max-height: 62vh;
+    border-radius: 14px;
   }
 
   .panel-status-row span {
@@ -1475,12 +1482,48 @@ details.control-group:not([open]) > summary.control-label::after {
   }
 
   .toggle-btn {
-    font-size: 11px;
-    padding: 6px;
+    font-size: 12px;
+    padding: 9px 8px;
+    min-height: 40px;
   }
 
   .milestone-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tab-bar {
+    width: 56px;
+    min-width: 56px;
+    padding: 10px 0;
+    gap: 6px;
+  }
+
+  .tab-btn {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+  }
+
+  .slider::-webkit-slider-thumb {
+    width: 18px;
+    height: 18px;
+  }
+
+  .slider::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+  }
+
+  .search-result-btn,
+  .notable-btn,
+  .zodiac-chip,
+  .hem-chip,
+  .highlight-all-btn {
+    min-height: 38px;
+  }
+
+  .universal-touchpad {
+    height: 185px;
   }
 
   .star-tooltip {

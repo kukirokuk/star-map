@@ -110,6 +110,7 @@ function UniversalTouchpad({
       <div
         ref={padRef}
         className="universal-touchpad"
+        title="Drag inside this map to control distance (left↔right) and view depth (up↕down)."
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -157,6 +158,18 @@ function UniversalTouchpad({
       <div className="universal-axis">
         <span>Sphere ↓ · Space ↑</span>
         <span>Near ← · Far →</span>
+      </div>
+    </div>
+  );
+}
+
+function TabPrimer({ icon, title, subtitle }) {
+  return (
+    <div className="tab-primer" role="note">
+      <div className="tab-primer-icon" aria-hidden>{icon}</div>
+      <div className="tab-primer-body">
+        <strong>{title}</strong>
+        <span>{subtitle}</span>
       </div>
     </div>
   );
@@ -226,6 +239,14 @@ export default memo(function ControlPanel({
     { id: 'look',    icon: '✺', label: 'Look'    },
     { id: 'find',    icon: '☰', label: 'Find'    },
   ];
+  const tabHints = {
+    universal: 'All-in-one navigation with touchpad + quick toggles.',
+    explore: 'Primary scene controls for color, depth, and highlighted stars.',
+    filter: 'Visibility filters for range, horizon, and temperature.',
+    time: 'Travel across epochs and preview proper-motion changes.',
+    look: 'Tune scene aesthetics and asterism visibility.',
+    find: 'Search stars and explore official IAU constellations.',
+  };
 
   return (
     <div className="control-panel">
@@ -235,7 +256,7 @@ export default memo(function ControlPanel({
             key={tab.id}
             className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
             onClick={() => setActiveTab(tab.id)}
-            title={tab.label}
+            title={tabHints[tab.id]}
           >
             <span className="tab-icon">{tab.icon}</span>
             <span className="tab-label">{tab.label}</span>
@@ -256,6 +277,11 @@ export default memo(function ControlPanel({
                 title={paused ? 'Resume animation' : 'Pause animation'}
               >{paused ? '▶' : '⏸'}</button>
             </div>
+            <TabPrimer
+              icon="🧭"
+              title="Move the universe in one gesture"
+              subtitle="Drag to set depth and distance, then tap a star dot to jump focus."
+            />
 
             <UniversalTouchpad
               maxDistPc={maxDistPc}
@@ -269,51 +295,57 @@ export default memo(function ControlPanel({
             />
 
             <div className="tab-section">
-              <div className="tab-section-title">Quick actions</div>
+              <div className="tab-section-title">⚡ Quick actions</div>
               <div className="toggle-row">
                 <button
                   className={`toggle-btn ${colorMode === 'distance' ? 'active' : ''}`}
                   onClick={() => setColorMode('distance')}
+                  title="Color stars by distance bands."
                 >Distance</button>
                 <button
                   className={`toggle-btn ${colorMode === 'spectral' ? 'active' : ''}`}
                   onClick={() => setColorMode('spectral')}
+                  title="Color stars by stellar temperature class."
                 >Spectral</button>
               </div>
               <div className="toggle-row">
                 <button
                   className={`toggle-btn ${visibleFromEarthOnly ? 'active' : ''}`}
                   onClick={() => setVisibleFromEarthOnly(true)}
+                  title="Show only naked-eye stars (magnitude 6 and brighter)."
                 >Naked-eye</button>
                 <button
                   className={`toggle-btn ${!visibleFromEarthOnly ? 'active' : ''}`}
                   onClick={() => setVisibleFromEarthOnly(false)}
+                  title="Show all catalog stars in range."
                 >All stars</button>
               </div>
               <div className="toggle-row">
                 <button
                   className={`toggle-btn ${observerSkyOnly ? 'active' : ''}`}
                   onClick={() => setObserverSkyOnly(true)}
+                  title="Limit stars to those above your local horizon."
                 >Above horizon</button>
                 <button
                   className={`toggle-btn ${!observerSkyOnly ? 'active' : ''}`}
                   onClick={() => setObserverSkyOnly(false)}
+                  title="Show the full celestial sphere."
                 >Full sky</button>
               </div>
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">View depth</div>
+              <div className="tab-section-title">🌐 View depth</div>
               <div className="toggle-row">
-                <button className="toggle-btn" onClick={() => setViewMorph(0)}>Sphere</button>
-                <button className="toggle-btn" onClick={() => setViewMorph(0.5)}>Blend</button>
-                <button className="toggle-btn" onClick={() => setViewMorph(1)}>Space</button>
+                <button className="toggle-btn" onClick={() => setViewMorph(0)} title="Use the celestial sphere projection.">Sphere</button>
+                <button className="toggle-btn" onClick={() => setViewMorph(0.5)} title="Blend sphere and real 3D distance.">Blend</button>
+                <button className="toggle-btn" onClick={() => setViewMorph(1)} title="Use full 3D distance layout.">Space</button>
               </div>
             </div>
 
             <div className="tab-section">
               <div className="tab-section-title">
-                {timeYears >= 0 ? '+' : ''}{timeYears.toLocaleString()} yr from J2000
+                ⏱ {timeYears >= 0 ? '+' : ''}{timeYears.toLocaleString()} yr from J2000
               </div>
               <input
                 type="range"
@@ -323,23 +355,25 @@ export default memo(function ControlPanel({
                 step={100}
                 value={timeOffset}
                 style={sliderStyle(timeOffset, -50000, 50000)}
+                title="Shift star positions using measured proper motion."
                 onChange={(e) => setTimeOffset(Number(e.target.value))}
               />
               <div className="slider-labels">
                 <span>−50k yr</span>
-                <button className="reset-btn" onClick={() => setTimeOffset(0)}>J2000</button>
+                <button className="reset-btn" onClick={() => setTimeOffset(0)} title="Reset to present-day reference epoch.">J2000</button>
                 <span>+50k yr</span>
               </div>
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">Highlights in range</div>
+              <div className="tab-section-title">⭐ Highlights in range</div>
               <ul className="notable-list">
                 {notableStars.map((star) => (
                   <li key={`${star.hip}-${star.name}`}>
                     <button
                       className={`notable-btn ${selectedStarIndex === star.idx ? 'active' : ''}`}
                       onClick={() => onSelectHighlightedStar(star)}
+                      title={`Center and inspect ${star.name}.`}
                     >
                       <span>{star.name}</span>
                       <span>{(star.dist * 3.26156).toFixed(0)} ly</span>
@@ -365,6 +399,11 @@ export default memo(function ControlPanel({
                 title={paused ? 'Resume animation' : 'Pause animation'}
               >{paused ? '▶' : '⏸'}</button>
             </div>
+            <TabPrimer
+              icon="✨"
+              title="Start here"
+              subtitle="Pick color, depth, and a distance milestone to reveal iconic stars fast."
+            />
 
             <div className="status-badge">
               <span className="status-chip">{visibleStarCount.toLocaleString()} stars</span>
@@ -372,11 +411,12 @@ export default memo(function ControlPanel({
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">Color Mode</div>
+              <div className="tab-section-title">🎨 Color mode</div>
               <div className="color-mode-swatch-row">
                 <button
                   className={`color-mode-swatch-btn ${colorMode === 'distance' ? 'active' : ''}`}
                   onClick={() => setColorMode('distance')}
+                  title="Color stars by relative distance."
                 >
                   <div className="swatch-gradient swatch-distance" />
                   <span>Distance</span>
@@ -384,6 +424,7 @@ export default memo(function ControlPanel({
                 <button
                   className={`color-mode-swatch-btn ${colorMode === 'spectral' ? 'active' : ''}`}
                   onClick={() => setColorMode('spectral')}
+                  title="Color stars by spectral class (temperature)."
                 >
                   <div className="swatch-gradient swatch-spectral" />
                   <span>Spectral</span>
@@ -392,13 +433,14 @@ export default memo(function ControlPanel({
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">View Depth</div>
+              <div className="tab-section-title">🌐 View depth</div>
               <input
                 type="range"
                 className="slider"
                 min={0} max={1} step={0.01}
                 value={viewMorph}
                 style={sliderStyle(viewMorph, 0, 1)}
+                title="Blend from sphere map to true 3D space."
                 onChange={(e) => setViewMorph(Number(e.target.value))}
               />
               <div className="slider-labels view-mode-scale">
@@ -408,7 +450,7 @@ export default memo(function ControlPanel({
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">Distance</div>
+              <div className="tab-section-title">📡 Distance</div>
               <div className="milestone-grid">
                 {DISTANCE_MILESTONES.map((milestone) => {
                   const selected =
@@ -429,13 +471,14 @@ export default memo(function ControlPanel({
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">Highlights in range</div>
+              <div className="tab-section-title">⭐ Highlights in range</div>
               <ul className="notable-list">
                 {notableStars.map((star) => (
                   <li key={`${star.hip}-${star.name}`}>
                     <button
                       className={`notable-btn ${selectedStarIndex === star.idx ? 'active' : ''}`}
                       onClick={() => onSelectHighlightedStar(star)}
+                      title={`Center and inspect ${star.name}.`}
                     >
                       <span>{star.name}</span>
                       <span>{(star.dist * 3.26156).toFixed(0)} ly</span>
@@ -453,30 +496,39 @@ export default memo(function ControlPanel({
         {/* ── Filter ────────────────────────────────────────────── */}
         {activeTab === 'filter' && (
           <>
+            <TabPrimer
+              icon="🧪"
+              title="Filter the sky"
+              subtitle="Trim the scene by visibility, horizon, and stellar temperature."
+            />
             <div className="tab-section">
-              <div className="tab-section-title">Stars shown</div>
+              <div className="tab-section-title">👁 Stars shown</div>
               <div className="toggle-row">
                 <button
                   className={`toggle-btn ${visibleFromEarthOnly ? 'active' : ''}`}
                   onClick={() => setVisibleFromEarthOnly(true)}
+                  title="Show stars generally visible to the naked eye."
                 >Naked-eye</button>
                 <button
                   className={`toggle-btn ${!visibleFromEarthOnly ? 'active' : ''}`}
                   onClick={() => setVisibleFromEarthOnly(false)}
+                  title="Show all catalog stars within range."
                 >All</button>
               </div>
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">Observer sky</div>
+              <div className="tab-section-title">🗺 Observer sky</div>
               <div className="toggle-row">
                 <button
                   className={`toggle-btn ${observerSkyOnly ? 'active' : ''}`}
                   onClick={() => setObserverSkyOnly(true)}
+                  title="Show only stars above your horizon."
                 >Above horizon</button>
                 <button
                   className={`toggle-btn ${!observerSkyOnly ? 'active' : ''}`}
                   onClick={() => setObserverSkyOnly(false)}
+                  title="Show the full celestial sphere."
                 >Full sky</button>
               </div>
               <div className="control-help">{observerLocationLabel}</div>
@@ -492,6 +544,7 @@ export default memo(function ControlPanel({
                 min={LOG_MIN} max={LOG_MAX} step={0.01}
                 value={distanceSliderUiValue}
                 style={sliderStyle(distanceSliderUiValue, LOG_MIN, LOG_MAX)}
+                title="Limit how far into space stars remain visible and selectable."
                 onChange={(e) => {
                   const uiValue = Number(e.target.value);
                   const actual = distanceSliderReversed
@@ -502,7 +555,7 @@ export default memo(function ControlPanel({
               />
               <div className="slider-labels">
                 <span>{distanceSliderReversed ? '100k pc' : '3.3 ly'}</span>
-                <button className="reset-btn" onClick={() => setMaxDistPc(dataMaxDistPc)}>All</button>
+                <button className="reset-btn" onClick={() => setMaxDistPc(dataMaxDistPc)} title="Show full catalog distance range.">All</button>
                 <span>{distanceSliderReversed ? '3.3 ly' : '100k pc'}</span>
               </div>
               <div className="slider-labels">
@@ -518,15 +571,17 @@ export default memo(function ControlPanel({
 
             {colorMode === 'spectral' && (
               <div className="tab-section">
-                <div className="tab-section-title">Temperature filter</div>
+                <div className="tab-section-title">🌡 Temperature filter</div>
                 <div className="toggle-row">
                   <button
                     className={`toggle-btn ${temperatureFilterEnabled ? 'active' : ''}`}
                     onClick={() => setTemperatureFilterEnabled(true)}
+                    title="Enable temperature-based star filtering."
                   >On</button>
                   <button
                     className={`toggle-btn ${!temperatureFilterEnabled ? 'active' : ''}`}
                     onClick={() => setTemperatureFilterEnabled(false)}
+                    title="Disable temperature filtering."
                   >Off</button>
                 </div>
                 {temperatureFilterEnabled && (
@@ -537,6 +592,7 @@ export default memo(function ControlPanel({
                         type="range"
                         min={temperatureRange.min} max={temperatureRange.max} step={100}
                         value={temperatureMinK}
+                        title="Set minimum stellar temperature."
                         onChange={(e) => setTemperatureMinK(
                           Math.max(temperatureRange.min, Math.min(Number(e.target.value), temperatureMaxK - 100))
                         )}
@@ -548,6 +604,7 @@ export default memo(function ControlPanel({
                         type="range"
                         min={temperatureRange.min} max={temperatureRange.max} step={100}
                         value={temperatureMaxK}
+                        title="Set maximum stellar temperature."
                         onChange={(e) => setTemperatureMaxK(
                           Math.min(temperatureRange.max, Math.max(Number(e.target.value), temperatureMinK + 100))
                         )}
@@ -569,6 +626,16 @@ export default memo(function ControlPanel({
             <div className="tab-panel-header">
               <span className="tab-panel-title">Time travel</span>
             </div>
+            <TabPrimer
+              icon="⏳"
+              title="Watch constellations drift"
+              subtitle="Use epoch presets or scrub the timeline to see proper-motion changes."
+            />
+            <div className="toggle-row">
+              <button className="toggle-btn" onClick={() => setTimeOffset(-10000)} title="Jump 10,000 years into the past.">−10k</button>
+              <button className="toggle-btn" onClick={() => setTimeOffset(0)} title="Return to present-day reference.">Now</button>
+              <button className="toggle-btn" onClick={() => setTimeOffset(10000)} title="Jump 10,000 years into the future.">+10k</button>
+            </div>
             <div className="tab-section">
               <div className="tab-section-title">
                 {timeYears >= 0 ? '+' : ''}{timeYears.toLocaleString()} yr from J2000
@@ -579,11 +646,12 @@ export default memo(function ControlPanel({
                 min={-50000} max={50000} step={100}
                 value={timeOffset}
                 style={sliderStyle(timeOffset, -50000, 50000)}
+                title="Slide through time to apply proper motion."
                 onChange={e => setTimeOffset(Number(e.target.value))}
               />
               <div className="slider-labels">
                 <span>−50k yr</span>
-                <button className="reset-btn" onClick={() => setTimeOffset(0)}>J2000</button>
+                <button className="reset-btn" onClick={() => setTimeOffset(0)} title="Reset to J2000 epoch.">J2000</button>
                 <span>+50k yr</span>
               </div>
               <div className="control-help">
@@ -596,6 +664,7 @@ export default memo(function ControlPanel({
                 className={`toggle-btn ${!paused ? 'active' : ''}`}
                 style={{ width: '100%' }}
                 onClick={() => setPaused(p => !p)}
+                title={paused ? 'Resume subtle star shimmer animation.' : 'Pause star shimmer animation.'}
               >
                 {paused ? '▶  Resume shimmer' : '⏸  Pause shimmer'}
               </button>
@@ -606,16 +675,23 @@ export default memo(function ControlPanel({
         {/* ── Look ──────────────────────────────────────────────── */}
         {activeTab === 'look' && (
           <>
+            <TabPrimer
+              icon="🪄"
+              title="Style the sky quickly"
+              subtitle="Toggle asterism guides and adjust glow/contrast for your preferred mood."
+            />
             <div className="tab-section">
-              <div className="tab-section-title">Asterism overlay</div>
+              <div className="tab-section-title">🔭 Asterism overlay</div>
               <div className="toggle-row">
                 <button
                   className={`toggle-btn ${showConstellations ? 'active' : ''}`}
                   onClick={() => setShowConstellations(true)}
+                  title="Show generated asterism guide lines."
                 >Show</button>
                 <button
                   className={`toggle-btn ${!showConstellations ? 'active' : ''}`}
                   onClick={() => setShowConstellations(false)}
+                  title="Hide asterism guide lines."
                 >Hide</button>
               </div>
               <div className="control-help">
@@ -623,13 +699,14 @@ export default memo(function ControlPanel({
               </div>
             </div>
             <div className="tab-section">
-              <div className="tab-section-title">Theme</div>
+              <div className="tab-section-title">🎛 Theme</div>
               <div className="toggle-row">
                 {Object.values(THEME_PRESETS).map((preset) => (
                   <button
                     key={preset.id}
                     className={`toggle-btn ${appearance.themePreset === preset.id ? 'active' : ''}`}
                     onClick={() => onSelectThemePreset(preset.id)}
+                    title={`Apply ${preset.label} visual preset.`}
                   >
                     {preset.label}
                   </button>
@@ -640,36 +717,42 @@ export default memo(function ControlPanel({
               <label className="mini-control">
                 <span>Background</span>
                 <input type="color" value={appearance.backgroundColor}
+                  title="Choose scene background color."
                   onChange={(e) => onSetAppearanceValue('backgroundColor', e.target.value)} />
               </label>
               <label className="mini-control">
                 <span>Brightness</span>
                 <input type="range" min={0.55} max={1.8} step={0.01}
                   value={appearance.starIntensity}
+                  title="Adjust star brightness intensity."
                   onChange={(e) => onSetAppearanceValue('starIntensity', Number(e.target.value))} />
               </label>
               <label className="mini-control">
                 <span>Shimmer</span>
                 <input type="range" min={0} max={1.5} step={0.01}
                   value={appearance.shimmerIntensity}
+                  title="Adjust star shimmer amount."
                   onChange={(e) => onSetAppearanceValue('shimmerIntensity', Number(e.target.value))} />
               </label>
               <label className="mini-control">
                 <span>Lines</span>
                 <input type="range" min={0.6} max={1.6} step={0.01}
                   value={appearance.constellationOpacity}
+                  title="Adjust constellation line strength."
                   onChange={(e) => onSetAppearanceValue('constellationOpacity', Number(e.target.value))} />
               </label>
               <label className="mini-control">
                 <span>Sun size</span>
                 <input type="range" min={0.4} max={1.2} step={0.01}
                   value={appearance.sunScale}
+                  title="Adjust rendered sun size."
                   onChange={(e) => onSetAppearanceValue('sunScale', Number(e.target.value))} />
               </label>
               <label className="mini-control">
                 <span>Sun glow</span>
                 <input type="range" min={0} max={1.6} step={0.01}
                   value={appearance.sunOpacity}
+                  title="Adjust rendered sun glow strength."
                   onChange={(e) => onSetAppearanceValue('sunOpacity', Number(e.target.value))} />
               </label>
             </div>
@@ -679,6 +762,11 @@ export default memo(function ControlPanel({
         {/* ── Find ──────────────────────────────────────────────── */}
         {activeTab === 'find' && (
           <>
+            <TabPrimer
+              icon="🧩"
+              title="Find targets in seconds"
+              subtitle="Search stars, browse zodiac constellations, and pin official IAU patterns."
+            />
             {/* ── Search ── */}
             <div className="find-section">
               <input
@@ -686,16 +774,18 @@ export default memo(function ControlPanel({
                 type="text"
                 value={searchQuery}
                 placeholder="Search star or constellation…"
+                title="Search named stars, custom groups, and IAU constellations."
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
               {searchResults.length > 0 && (
                 <ul className="search-results">
                   {searchResults.slice(0, 6).map((result) => (
                     <li key={`${result.type}-${result.id}`}>
-                      <button
-                        className="search-result-btn"
-                        onClick={() => onSelectSearchResult(result)}
-                      >
+                        <button
+                          className="search-result-btn"
+                          onClick={() => onSelectSearchResult(result)}
+                          title={`Select ${result.label}.`}
+                        >
                         <span>{result.label}</span>
                         <small>
                           {result.type === 'star' ? '★ Star'
@@ -750,11 +840,13 @@ export default memo(function ControlPanel({
                     key={v}
                     className={`hem-chip${iauHemisphere === v ? ' active' : ''}`}
                     onClick={() => setIauHemisphere(v)}
+                    title={`Filter to ${l === 'Eq' ? 'equatorial' : l === 'All' ? 'all hemispheres' : `${l === 'N' ? 'northern' : 'southern'} hemisphere`}.`}
                   >{l}</button>
                 ))}
                 <button
                   className={`hem-chip zodiac-toggle${iauOnlyZodiac ? ' active' : ''}`}
                   onClick={() => setIauOnlyZodiac(!iauOnlyZodiac)}
+                  title="Show only zodiac constellations."
                 >♈</button>
               </div>
               <select
@@ -762,6 +854,7 @@ export default memo(function ControlPanel({
                 value={iauFamily}
                 onChange={(e) => setIauFamily(e.target.value)}
                 style={{ marginTop: '4px' }}
+                title="Filter official constellations by IAU family."
               >
                 <option value="all">All families</option>
                 {IAU_FAMILIES.map((f) => (
@@ -773,6 +866,7 @@ export default memo(function ControlPanel({
                 type="text"
                 value={iauQuery}
                 placeholder="Filter by name…"
+                title="Filter official constellations by name or abbreviation."
                 onChange={(e) => setIauQuery(e.target.value)}
               />
               <ul className="search-results iau-result-list">
@@ -781,6 +875,7 @@ export default memo(function ControlPanel({
                     <button
                       className={`search-result-btn${selectedIauConstellation?.id === entry.id ? ' active' : ''}`}
                       onClick={() => onSelectIauConstellation(entry)}
+                      title={`Highlight ${entry.name}.`}
                     >
                       <span>
                         {entry.zodiac && <span className="zodiac-dot" />}
@@ -807,6 +902,7 @@ export default memo(function ControlPanel({
                     <button
                       className="search-result-btn"
                       onClick={() => onSelectSearchResult(result)}
+                      title={`Jump to saved target ${result.label}.`}
                     >
                       <span>{result.label}</span>
                       <small>★ saved</small>

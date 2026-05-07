@@ -1124,7 +1124,13 @@ export function StarField({
             uPointScale: { value: pointScale },
             uVisibleFromEarthOnly: { value: visibleFromEarthOnly ? 1 : 0 },
             uObserverSkyOnly: { value: observerSkyOnly ? 1 : 0 },
-            uObserverDir: { value: observerDirectionRef.current.clone() },
+            uObserverDir: {
+              value: new THREE.Vector3(
+                ...(Array.isArray(observerDirection)
+                  ? observerDirection
+                  : [observerDirection?.x ?? 0, observerDirection?.y ?? 0, observerDirection?.z ?? 1])
+              ),
+            },
             uMorph: { value: viewMorph },
             uShimmerIntensity: { value: shimmerIntensity },
             uStarIntensity: { value: starIntensity },

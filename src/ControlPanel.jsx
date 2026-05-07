@@ -1,4 +1,4 @@
-import { useState, memo } from 'react';
+import { useCallback, useMemo, useRef, useState, memo } from 'react';
 import { DISTANCE_MILESTONES } from './constants';
 import { IAU_FAMILIES, ZODIAC_CONSTELLATIONS } from './iauConstellations';
 
@@ -22,6 +22,146 @@ function sliderStyle(val, min, max) {
   };
 }
 
+const LOG_MIN = Math.log10(1);
+const LOG_MAX = 5;
+
+function UniversalTouchpad({
+  maxDistPc,
+  setMaxDistPc,
+  dataMaxDistPc,
+  viewMorph,
+  setViewMorph,
+  priorityStars,
+  selectedStarIndex,
+  onSelectHighlightedStar,
+}) {
+  const padRef = useRef(null);
+  const draggingRef = useRef(false);
+
+  const applyPointer = useCallback((event) => {
+    const rect = padRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const xFrac = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const yFrac = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+    setMaxDistPc(Math.min(Math.pow(10, LOG_MIN + xFrac * (LOG_MAX - LOG_MIN)), dataMaxDistPc));
+    setViewMorph(Math.max(0, Math.min(1, 1 - yFrac)));
+  }, [dataMaxDistPc, setMaxDistPc, setViewMorph]);
+
+  const handlePointerDown = useCallback((event) => {
+    draggingRef.current = true;
+    padRef.current?.setPointerCapture(event.pointerId);
+    applyPointer(event);
+  }, [applyPointer]);
+
+  const handlePointerMove = useCallback((event) => {
+    if (!draggingRef.current) return;
+    applyPointer(event);
+  }, [applyPointer]);
+
+  const handlePointerUp = useCallback((event) => {
+    draggingRef.current = false;
+    if (padRef.current?.hasPointerCapture(event.pointerId)) {
+      padRef.current.releasePointerCapture(event.pointerId);
+    }
+  }, []);
+
+  const milestoneLines = useMemo(() => (
+    DISTANCE_MILESTONES.map((milestone) => ({
+      ...milestone,
+      xPercent: Math.max(0, Math.min(100, (
+        (Math.log10(milestone.pc) - LOG_MIN) / (LOG_MAX - LOG_MIN)
+      ) * 100)),
+    }))
+  ), []);
+
+  const activeMilestoneId = useMemo(() => (
+    DISTANCE_MILESTONES.find(
+      (milestone) => Math.abs(Math.log10(maxDistPc) - Math.log10(milestone.pc)) < 0.08
+    )?.id ?? null
+  ), [maxDistPc]);
+
+  const minMag = useMemo(() => (
+    priorityStars.length ? Math.min(...priorityStars.map((star) => star.mag)) : -1.5
+  ), [priorityStars]);
+
+  const maxMag = useMemo(() => (
+    priorityStars.length ? Math.max(...priorityStars.map((star) => star.mag)) : 6.5
+  ), [priorityStars]);
+
+  const starDots = useMemo(() => (
+    priorityStars.map((star) => {
+      const normalizedDist = (Math.log10(Math.max(star.dist, 0.1)) - LOG_MIN) / (LOG_MAX - LOG_MIN);
+      const normalizedMag = (star.mag - minMag) / Math.max(0.001, maxMag - minMag);
+      return {
+        ...star,
+        xPercent: Math.max(2, Math.min(98, normalizedDist * 100)),
+        yPercent: Math.max(6, Math.min(94, normalizedMag * 100)),
+        inRange: star.dist <= maxDistPc,
+      };
+    })
+  ), [maxDistPc, maxMag, minMag, priorityStars]);
+
+  const cursorX = ((Math.log10(Math.max(maxDistPc, 1)) - LOG_MIN) / (LOG_MAX - LOG_MIN)) * 100;
+  const cursorY = (1 - viewMorph) * 100;
+  const ly = (maxDistPc * 3.26156).toFixed(0);
+
+  return (
+    <div className="universal-touchpad-shell">
+      <div
+        ref={padRef}
+        className="universal-touchpad"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+      >
+        {milestoneLines.map((milestone) => (
+          <div
+            key={milestone.id}
+            className={`universal-line${activeMilestoneId === milestone.id ? ' active' : ''}`}
+            style={{ left: `${milestone.xPercent}%` }}
+          >
+            <span className="universal-line-label">{milestone.subtitle}</span>
+          </div>
+        ))}
+
+        {starDots.map((star) => (
+          <button
+            key={`${star.hip}-${star.name}`}
+            className={`universal-star-dot${star.inRange ? ' in-range' : ''}${selectedStarIndex === star.idx ? ' selected' : ''}`}
+            style={{ left: `${star.xPercent}%`, top: `${star.yPercent}%` }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onSelectHighlightedStar(star);
+            }}
+            title={star.name}
+          >
+            <span className="universal-star-name">{star.name}</span>
+          </button>
+        ))}
+
+        <div
+          className="universal-cursor"
+          style={{
+            left: `${Math.max(1, Math.min(99, cursorX))}%`,
+            top: `${Math.max(1, Math.min(99, cursorY))}%`,
+          }}
+        />
+      </div>
+
+      <div className="universal-readout">
+        <span>{Number(ly).toLocaleString()} ly</span>
+        <span>{viewMorph >= 0.5 ? 'Space-bias' : 'Sphere-bias'}</span>
+      </div>
+      <div className="universal-axis">
+        <span>Sphere ↓ · Space ↑</span>
+        <span>Near ← · Far →</span>
+      </div>
+    </div>
+  );
+}
+
 export default memo(function ControlPanel({
   colorMode, setColorMode,
   viewMorph, setViewMorph,
@@ -34,6 +174,7 @@ export default memo(function ControlPanel({
   distanceSliderReversed, setDistanceSliderReversed,
   visibleStarCount,
   notableStars,
+  priorityStars,
   selectedStarIndex,
   onSelectHighlightedStar,
   paused, setPaused,
@@ -71,13 +212,12 @@ export default memo(function ControlPanel({
   const timeYears = Math.round(timeOffset);
   const ly = (maxDistPc * 3.26156).toFixed(0);
   const logVal = Math.log10(maxDistPc);
-  const logMin = Math.log10(1);
-  const logMax = 5;
   const distanceSliderUiValue = distanceSliderReversed
-    ? logMax - (logVal - logMin)
+    ? LOG_MAX - (logVal - LOG_MIN)
     : logVal;
 
   const tabs = [
+    { id: 'universal', icon: '◎', label: 'Quick' },
     { id: 'explore', icon: '✦', label: 'Explore' },
     { id: 'filter',  icon: '⊕', label: 'Filter'  },
     { id: 'time',    icon: '◷', label: 'Time'    },
@@ -102,6 +242,115 @@ export default memo(function ControlPanel({
       </div>
 
       <div className="tab-content">
+
+        {/* ── Universal ─────────────────────────────────────────── */}
+        {activeTab === 'universal' && (
+          <>
+            <div className="tab-panel-header">
+              <span className="tab-panel-title">Universal navigator</span>
+              <button
+                className={`pause-btn ${paused ? 'paused' : ''}`}
+                onClick={() => setPaused((p) => !p)}
+                title={paused ? 'Resume animation' : 'Pause animation'}
+              >{paused ? '▶' : '⏸'}</button>
+            </div>
+
+            <UniversalTouchpad
+              maxDistPc={maxDistPc}
+              setMaxDistPc={setMaxDistPc}
+              dataMaxDistPc={dataMaxDistPc}
+              viewMorph={viewMorph}
+              setViewMorph={setViewMorph}
+              priorityStars={priorityStars}
+              selectedStarIndex={selectedStarIndex}
+              onSelectHighlightedStar={onSelectHighlightedStar}
+            />
+
+            <div className="tab-section">
+              <div className="tab-section-title">Quick actions</div>
+              <div className="toggle-row">
+                <button
+                  className={`toggle-btn ${colorMode === 'distance' ? 'active' : ''}`}
+                  onClick={() => setColorMode('distance')}
+                >Distance</button>
+                <button
+                  className={`toggle-btn ${colorMode === 'spectral' ? 'active' : ''}`}
+                  onClick={() => setColorMode('spectral')}
+                >Spectral</button>
+              </div>
+              <div className="toggle-row">
+                <button
+                  className={`toggle-btn ${visibleFromEarthOnly ? 'active' : ''}`}
+                  onClick={() => setVisibleFromEarthOnly(true)}
+                >Naked-eye</button>
+                <button
+                  className={`toggle-btn ${!visibleFromEarthOnly ? 'active' : ''}`}
+                  onClick={() => setVisibleFromEarthOnly(false)}
+                >All stars</button>
+              </div>
+              <div className="toggle-row">
+                <button
+                  className={`toggle-btn ${observerSkyOnly ? 'active' : ''}`}
+                  onClick={() => setObserverSkyOnly(true)}
+                >Above horizon</button>
+                <button
+                  className={`toggle-btn ${!observerSkyOnly ? 'active' : ''}`}
+                  onClick={() => setObserverSkyOnly(false)}
+                >Full sky</button>
+              </div>
+            </div>
+
+            <div className="tab-section">
+              <div className="tab-section-title">View depth</div>
+              <div className="toggle-row">
+                <button className="toggle-btn" onClick={() => setViewMorph(0)}>Sphere</button>
+                <button className="toggle-btn" onClick={() => setViewMorph(0.5)}>Blend</button>
+                <button className="toggle-btn" onClick={() => setViewMorph(1)}>Space</button>
+              </div>
+            </div>
+
+            <div className="tab-section">
+              <div className="tab-section-title">
+                {timeYears >= 0 ? '+' : ''}{timeYears.toLocaleString()} yr from J2000
+              </div>
+              <input
+                type="range"
+                className="slider"
+                min={-50000}
+                max={50000}
+                step={100}
+                value={timeOffset}
+                style={sliderStyle(timeOffset, -50000, 50000)}
+                onChange={(e) => setTimeOffset(Number(e.target.value))}
+              />
+              <div className="slider-labels">
+                <span>−50k yr</span>
+                <button className="reset-btn" onClick={() => setTimeOffset(0)}>J2000</button>
+                <span>+50k yr</span>
+              </div>
+            </div>
+
+            <div className="tab-section">
+              <div className="tab-section-title">Highlights in range</div>
+              <ul className="notable-list">
+                {notableStars.map((star) => (
+                  <li key={`${star.hip}-${star.name}`}>
+                    <button
+                      className={`notable-btn ${selectedStarIndex === star.idx ? 'active' : ''}`}
+                      onClick={() => onSelectHighlightedStar(star)}
+                    >
+                      <span>{star.name}</span>
+                      <span>{(star.dist * 3.26156).toFixed(0)} ly</span>
+                    </button>
+                  </li>
+                ))}
+                {notableStars.length === 0 && (
+                  <li className="notable-empty">Expand distance to discover famous stars.</li>
+                )}
+              </ul>
+            </div>
+          </>
+        )}
 
         {/* ── Explore ───────────────────────────────────────────── */}
         {activeTab === 'explore' && (
@@ -238,13 +487,13 @@ export default memo(function ControlPanel({
               <input
                 type="range"
                 className="slider"
-                min={logMin} max={logMax} step={0.01}
+                min={LOG_MIN} max={LOG_MAX} step={0.01}
                 value={distanceSliderUiValue}
-                style={sliderStyle(distanceSliderUiValue, logMin, logMax)}
+                style={sliderStyle(distanceSliderUiValue, LOG_MIN, LOG_MAX)}
                 onChange={(e) => {
                   const uiValue = Number(e.target.value);
                   const actual = distanceSliderReversed
-                    ? logMax - (uiValue - logMin)
+                    ? LOG_MAX - (uiValue - LOG_MIN)
                     : uiValue;
                   setMaxDistPc(Math.pow(10, actual));
                 }}

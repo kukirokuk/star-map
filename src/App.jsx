@@ -616,6 +616,17 @@ export default function App() {
     return scored.slice(0, 6);
   }, [namedStars, clampedMaxDistPc, visibleFromEarthOnly, observerSkyOnly, timeOffset, observerDirection]);
 
+  const priorityStars = useMemo(() => {
+    if (!namedStars.length) return [];
+    const selected = [];
+    for (const star of namedStars) {
+      const lower = star.name.toLowerCase();
+      if (PRIORITY_STAR_NAMES.some((key) => lower.includes(key))) selected.push(star);
+    }
+    selected.sort((a, b) => a.dist - b.dist);
+    return selected.slice(0, 24);
+  }, [namedStars]);
+
   const visibleStarCount = useMemo(() => {
     if (!data) return 0;
     let total = 0;
@@ -1181,6 +1192,7 @@ export default function App() {
           setDistanceSliderReversed={setDistanceSliderReversed}
           visibleStarCount={visibleStarCount}
           notableStars={notableStars}
+          priorityStars={priorityStars}
           selectedStarIndex={selectedStarIndex}
           onSelectHighlightedStar={handleSelectHighlightedStar}
           paused={paused} setPaused={setPaused}

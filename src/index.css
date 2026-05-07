@@ -210,6 +210,140 @@ html, body, #root {
   min-width: 0;
 }
 
+.universal-touchpad-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.universal-touchpad {
+  position: relative;
+  width: 100%;
+  height: 170px;
+  border: 1px solid rgba(109, 171, 255, 0.24);
+  border-radius: 10px;
+  background: rgba(8, 15, 38, 0.82);
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.universal-touchpad::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(70, 110, 220, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(70, 110, 220, 0.06) 1px, transparent 1px);
+  background-size: 25% 25%;
+  pointer-events: none;
+}
+
+.universal-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed rgba(109, 171, 255, 0.2);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.universal-line.active {
+  border-left-color: rgba(150, 205, 255, 0.62);
+}
+
+.universal-line-label {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 8px;
+  color: rgba(158, 198, 255, 0.45);
+  white-space: nowrap;
+}
+
+.universal-line.active .universal-line-label {
+  color: rgba(182, 222, 255, 0.76);
+}
+
+.universal-star-dot {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid rgba(140, 190, 255, 0.28);
+  background: rgba(120, 165, 255, 0.2);
+  transform: translate(-50%, -50%);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  cursor: pointer;
+  padding: 0;
+}
+
+.universal-star-dot.in-range {
+  border-color: rgba(190, 227, 255, 0.72);
+  background: rgba(188, 224, 255, 0.64);
+  box-shadow: 0 0 6px rgba(127, 186, 255, 0.45);
+}
+
+.universal-star-dot.selected {
+  width: 8px;
+  height: 8px;
+  border-color: rgba(255, 226, 152, 0.94);
+  background: rgba(255, 214, 106, 0.95);
+  box-shadow: 0 0 10px rgba(255, 194, 82, 0.58);
+  z-index: 2;
+}
+
+.universal-star-name {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid rgba(131, 185, 255, 0.28);
+  border-radius: 5px;
+  background: rgba(4, 10, 28, 0.94);
+  color: rgba(235, 243, 255, 0.92);
+  font-size: 9px;
+  padding: 2px 6px;
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.universal-star-dot:hover .universal-star-name,
+.universal-star-dot.selected .universal-star-name {
+  opacity: 1;
+}
+
+.universal-cursor {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(100, 176, 255, 0.9);
+  border-radius: 50%;
+  background: rgba(90, 154, 255, 0.14);
+  box-shadow: 0 0 9px rgba(95, 165, 255, 0.48);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.universal-readout {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: rgba(182, 210, 255, 0.72);
+}
+
+.universal-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  color: rgba(155, 190, 255, 0.48);
+}
+
 .tab-panel-header {
   display: flex;
   align-items: center;

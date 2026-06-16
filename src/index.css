@@ -40,27 +40,67 @@ html, body, #root {
 .control-panel {
   position: absolute;
   top: 20px; left: 20px;
-  width: 270px;
+  width: 286px;
   max-height: calc(100vh - 40px);
-  background: rgba(4, 8, 24, 0.82);
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: rgba(4, 8, 24, 0.85);
   backdrop-filter: blur(14px);
   border: 1px solid rgba(100, 150, 255, 0.18);
   border-radius: 14px;
-  padding: 18px 16px 14px;
-  display: flex; flex-direction: column; gap: 14px;
+  padding: 16px 14px 14px;
+  display: flex; flex-direction: column; gap: 12px;
   z-index: 10;
   box-shadow: 0 4px 32px rgba(0,0,0,0.6), 0 0 0 0.5px rgba(100,150,255,0.08);
+  scrollbar-width: none;
+}
+.control-panel::-webkit-scrollbar { display: none; }
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(100,150,255,0.12);
 }
 
 .panel-title {
   font-size: 15px; font-weight: 600;
   letter-spacing: 0.06em;
   color: #a8c4ff;
-  padding-bottom: 8px;
-  border-bottom: 1px solid rgba(100,150,255,0.12);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+}
+
+/* ── Tabs ───────────────────────────────────────────────────────────────────── */
+.panel-tabs {
+  display: flex; gap: 3px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(100,150,255,0.10);
+  border-radius: 8px;
+  padding: 3px;
+}
+
+.tab-btn {
+  flex: 1;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: rgba(180,200,255,0.42);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: all 0.18s;
+}
+.tab-btn:hover { color: rgba(180,200,255,0.78); }
+.tab-btn.active {
+  background: rgba(80,130,255,0.22);
+  border: 1px solid rgba(100,160,255,0.30);
+  color: #c8d8ff;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+}
+
+.tab-content {
+  display: flex; flex-direction: column; gap: 12px;
 }
 
 .pause-btn {
@@ -93,6 +133,185 @@ html, body, #root {
   font-size: 11px; letter-spacing: 0.08em;
   color: rgba(180,200,255,0.55);
   text-transform: uppercase;
+}
+
+/* ── Virtual Touchpad ───────────────────────────────────────── */
+.touchpad-wrapper {
+  display: flex; flex-direction: column; gap: 4px;
+}
+
+.virtual-touchpad {
+  position: relative;
+  width: 100%;
+  height: 162px;
+  background: rgba(6, 12, 40, 0.8);
+  border: 1px solid rgba(100,150,255,0.20);
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.virtual-touchpad::before {
+  content: '';
+  position: absolute; inset: 0;
+  background-image:
+    linear-gradient(rgba(60,90,200,0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(60,90,200,0.06) 1px, transparent 1px);
+  background-size: 25% 25%;
+  pointer-events: none;
+}
+
+.pad-milestone-line {
+  position: absolute;
+  top: 0; bottom: 0;
+  width: 0;
+  border-left: 1px dashed rgba(100,150,255,0.18);
+  pointer-events: none;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.pad-milestone-label {
+  font-size: 8px;
+  color: rgba(120,160,255,0.32);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  padding-top: 3px;
+  pointer-events: none;
+}
+
+.pad-star {
+  position: absolute;
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: rgba(100,130,255,0.12);
+  border: 1px solid rgba(80,110,255,0.18);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+.pad-star.visible {
+  background: rgba(140,180,255,0.42);
+  border-color: rgba(140,180,255,0.65);
+}
+.pad-star.notable {
+  width: 7px; height: 7px;
+  background: rgba(190,215,255,0.55);
+  border-color: rgba(180,210,255,0.75);
+  box-shadow: 0 0 5px rgba(140,190,255,0.3);
+}
+.pad-star.selected {
+  background: #ffd94d;
+  border-color: #ffe891;
+  box-shadow: 0 0 7px rgba(255,210,80,0.7);
+  z-index: 2;
+  width: 8px; height: 8px;
+}
+
+.pad-star-name {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(3, 7, 22, 0.92);
+  color: rgba(200,220,255,0.92);
+  font-size: 9px;
+  padding: 2px 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(100,150,255,0.22);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+  z-index: 10;
+}
+.pad-star:hover .pad-star-name,
+.pad-star.selected .pad-star-name {
+  opacity: 1;
+}
+
+.pad-naked-eye-line {
+  position: absolute;
+  left: 0; right: 0;
+  height: 0;
+  border-top: 1px dashed rgba(255,200,70,0.22);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+.pad-naked-eye-line::after {
+  content: 'naked eye';
+  position: absolute;
+  right: 4px;
+  top: 2px;
+  font-size: 8px;
+  color: rgba(255,200,70,0.32);
+  letter-spacing: 0.03em;
+}
+
+.pad-milestone-line.active {
+  border-left-color: rgba(140,190,255,0.55);
+}
+.pad-milestone-line.active .pad-milestone-label {
+  color: rgba(160,210,255,0.70);
+}
+
+.control-row-pair {
+  display: flex;
+  gap: 8px;
+}
+.control-group--half {
+  flex: 1;
+  min-width: 0;
+}
+
+.pad-cursor {
+  position: absolute;
+  width: 20px; height: 20px;
+  border: 2px solid rgba(80,165,255,0.92);
+  border-radius: 50%;
+  background: rgba(60,130,255,0.12);
+  box-shadow: 0 0 8px rgba(70,140,255,0.45), 0 0 18px rgba(70,140,255,0.15);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 3;
+}
+.pad-cursor::before {
+  content: '';
+  position: absolute;
+  width: 1px; height: 8px;
+  background: rgba(100,180,255,0.7);
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+}
+.pad-cursor::after {
+  content: '';
+  position: absolute;
+  width: 8px; height: 1px;
+  background: rgba(100,180,255,0.7);
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.pad-readout {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: rgba(160,190,255,0.60);
+  letter-spacing: 0.04em;
+}
+
+.pad-axis-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  color: rgba(100,140,255,0.28);
+  letter-spacing: 0.03em;
 }
 
 /* ── Toggle buttons ─────────────────────────────────────────── */

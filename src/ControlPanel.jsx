@@ -1,19 +1,10 @@
 import { useCallback, useMemo, useRef, useState, memo } from 'react';
-import { DISTANCE_MILESTONES } from './constants';
+import { DISTANCE_MILESTONES, THEME_PRESETS } from './constants';
 import { IAU_FAMILIES, ZODIAC_CONSTELLATIONS } from './iauConstellations';
+import { SKY_CULTURES, getSkyCultureById } from './skyCultures';
+import { DEEP_SKY_NEBULAE } from './deepSkyCatalog';
+import { METEOR_SHOWERS } from './meteorCatalog';
 
-const THEME_PRESETS = {
-  default: {
-    id: 'default',
-    label: 'Default',
-    backgroundColor: '#000509',
-    starIntensity: 1.0,
-    shimmerIntensity: 0.4,
-    constellationOpacity: 0.9,
-    sunScale: 0.95,
-    sunOpacity: 0.92,
-  },
-};
 
 function sliderStyle(val, min, max) {
   const pct = ((val - min) / (max - min)) * 100;
@@ -220,10 +211,32 @@ export default memo(function ControlPanel({
   onSelectIauConstellation,
   highlightAllZodiac,
   setHighlightAllZodiac,
+  skyCulture = 'iau',
+  onSelectSkyCulture,
+  hrDiagramMode = false,
+  setHrDiagramMode,
+  showExoplanets = false,
+  setShowExoplanets,
+  showNebulae = true,
+  setShowNebulae,
+  onSelectNebula,
+  showMeteors = false,
+  setShowMeteors,
+  activeMeteorShowerId = 'perseids',
+  setActiveMeteorShowerId,
+  exoplanetStars = [],
+  gyroEnabled = false,
+  onToggleGyro,
+  onCapturePostcard,
+  colorGradingEnabled = true,
+  setColorGradingEnabled,
+  toneMappingMode = 'auto',
+  setToneMappingMode,
 }) {
   const [activeTab, setActiveTab] = useState(() => (
     typeof window !== 'undefined' && window.innerWidth <= 640 ? 'universal' : 'explore'
   ));
+  const activeCulture = getSkyCultureById(skyCulture);
   const timeYears = Math.round(timeOffset);
   const ly = (maxDistPc * 3.26156).toFixed(0);
   const logVal = Math.log10(maxDistPc);
@@ -241,10 +254,10 @@ export default memo(function ControlPanel({
   ];
   const tabHints = {
     universal: 'All-in-one navigation with touchpad + quick toggles.',
-    explore: 'Primary scene controls for color, depth, and highlighted stars.',
-    filter: 'Visibility filters for range, horizon, and temperature.',
+    explore: 'Primary scene controls for color, depth, H–R diagram, and exoplanets.',
+    filter: 'Visibility filters for range, horizon, AR gyro, and temperature.',
     time: 'Travel across epochs and preview proper-motion changes.',
-    look: 'Tune scene aesthetics and asterism visibility.',
+    look: 'Tune scene aesthetics, night-vision theme, and postcard export.',
     find: 'Search stars and explore official IAU constellations.',
   };
 
@@ -288,7 +301,10 @@ export default memo(function ControlPanel({
               setMaxDistPc={setMaxDistPc}
               dataMaxDistPc={dataMaxDistPc}
               viewMorph={viewMorph}
-              setViewMorph={setViewMorph}
+              setViewMorph={(val) => {
+                setHrDiagramMode?.(false);
+                setViewMorph(val);
+              }}
               priorityStars={priorityStars}
               selectedStarIndex={selectedStarIndex}
               onSelectHighlightedStar={onSelectHighlightedStar}
@@ -332,14 +348,45 @@ export default memo(function ControlPanel({
                   title="Show the full celestial sphere."
                 >Full sky</button>
               </div>
+              <div className="toggle-row">
+                <button
+                  className={`toggle-btn ${showExoplanets ? 'active' : ''}`}
+                  onClick={() => setShowExoplanets?.((prev) => !prev)}
+                  title="Highlight confirmed exoplanet host stars."
+                >🪐 Exoplanets</button>
+                {onCapturePostcard && (
+                  <button
+                    className="toggle-btn"
+                    onClick={onCapturePostcard}
+                    title="Export high-resolution PNG postcard of current view."
+                  >📸 Postcard</button>
+                )}
+              </div>
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">🌐 View depth</div>
+              <div className="tab-section-title">🌐 View depth &amp; mode</div>
               <div className="toggle-row">
-                <button className="toggle-btn" onClick={() => setViewMorph(0)} title="Use the celestial sphere projection.">Sphere</button>
-                <button className="toggle-btn" onClick={() => setViewMorph(0.5)} title="Blend sphere and real 3D distance.">Blend</button>
-                <button className="toggle-btn" onClick={() => setViewMorph(1)} title="Use full 3D distance layout.">Space</button>
+                <button
+                  className={`toggle-btn ${!hrDiagramMode && viewMorph < 0.15 ? 'active' : ''}`}
+                  onClick={() => { setHrDiagramMode?.(false); setViewMorph(0); }}
+                  title="Use the celestial sphere projection."
+                >Sphere</button>
+                <button
+                  className={`toggle-btn ${!hrDiagramMode && viewMorph >= 0.35 && viewMorph <= 0.65 ? 'active' : ''}`}
+                  onClick={() => { setHrDiagramMode?.(false); setViewMorph(0.5); }}
+                  title="Blend sphere and real 3D distance."
+                >Blend</button>
+                <button
+                  className={`toggle-btn ${!hrDiagramMode && viewMorph > 0.85 ? 'active' : ''}`}
+                  onClick={() => { setHrDiagramMode?.(false); setViewMorph(1); }}
+                  title="Use full 3D distance layout."
+                >Space</button>
+                <button
+                  className={`toggle-btn ${hrDiagramMode ? 'active' : ''}`}
+                  onClick={() => setHrDiagramMode?.((prev) => !prev)}
+                  title="Morph stars into the astrophysical Hertzsprung–Russell Diagram."
+                >H–R Plot</button>
               </div>
             </div>
 
@@ -402,7 +449,7 @@ export default memo(function ControlPanel({
             <TabPrimer
               icon="✨"
               title="Start here"
-              subtitle="Pick color, depth, and a distance milestone to reveal iconic stars fast."
+              subtitle="Pick color, depth or H–R diagram, and explore confirmed exoplanet systems."
             />
 
             <div className="status-badge">
@@ -433,7 +480,24 @@ export default memo(function ControlPanel({
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">🌐 View depth</div>
+              <div className="tab-section-title">🌐 View mode &amp; depth</div>
+              <div className="toggle-row" style={{ marginBottom: '8px' }}>
+                <button
+                  className={`toggle-btn ${!hrDiagramMode && viewMorph < 0.15 ? 'active' : ''}`}
+                  onClick={() => { setHrDiagramMode?.(false); setViewMorph(0); }}
+                  title="Celestial sphere view from Earth."
+                >Sphere</button>
+                <button
+                  className={`toggle-btn ${!hrDiagramMode && viewMorph >= 0.85 ? 'active' : ''}`}
+                  onClick={() => { setHrDiagramMode?.(false); setViewMorph(1); }}
+                  title="True 3D logarithmic distance space."
+                >3D Space</button>
+                <button
+                  className={`toggle-btn ${hrDiagramMode ? 'active' : ''}`}
+                  onClick={() => setHrDiagramMode?.((prev) => !prev)}
+                  title="Morph all 83,479 stars into the Hertzsprung–Russell diagram (Temperature vs. Luminosity)."
+                >📊 H–R</button>
+              </div>
               <input
                 type="range"
                 className="slider"
@@ -441,7 +505,10 @@ export default memo(function ControlPanel({
                 value={viewMorph}
                 style={sliderStyle(viewMorph, 0, 1)}
                 title="Blend from sphere map to true 3D space."
-                onChange={(e) => setViewMorph(Number(e.target.value))}
+                onChange={(e) => {
+                  setHrDiagramMode?.(false);
+                  setViewMorph(Number(e.target.value));
+                }}
               />
               <div className="slider-labels view-mode-scale">
                 <span>Sphere</span>
@@ -468,6 +535,68 @@ export default memo(function ControlPanel({
                   );
                 })}
               </div>
+            </div>
+
+            <div className="tab-section">
+              <div className="find-section-header" style={{ marginBottom: '6px' }}>
+                <span className="tab-section-title" style={{ marginBottom: 0 }}>🪐 Exoplanet hosts</span>
+                <button
+                  className={`highlight-all-btn${showExoplanets ? ' active' : ''}`}
+                  onClick={() => setShowExoplanets?.((prev) => !prev)}
+                  title="Toggle 3D orbital rings & labels on confirmed exoplanet host stars."
+                >
+                  {showExoplanets ? 'Rings on' : 'Show rings'}
+                </button>
+              </div>
+              {exoplanetStars.length > 0 && (
+                <ul className="notable-list">
+                  {exoplanetStars.slice(0, 6).map((star) => (
+                    <li key={`exo-${star.hip}`}>
+                      <button
+                        className={`notable-btn ${selectedStarIndex === star.idx ? 'active' : ''}`}
+                        onClick={() => {
+                          setShowExoplanets?.(true);
+                          onSelectHighlightedStar(star);
+                        }}
+                        title={`${star.host.systemName}: ${star.host.notable}`}
+                      >
+                        <span>
+                          🪐 {star.host.systemName}
+                          {star.host.planets.some((p) => p.hz) ? ' · HZ' : ''}
+                        </span>
+                        <span>{star.host.planetCount}p · {(star.dist * 3.26156).toFixed(0)} ly</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="tab-section">
+              <div className="find-section-header" style={{ marginBottom: '6px' }}>
+                <span className="tab-section-title" style={{ marginBottom: 0 }}>☁ Deep-sky nebulae</span>
+                <button
+                  className={`highlight-all-btn${showNebulae ? ' active' : ''}`}
+                  onClick={() => setShowNebulae?.((prev) => !prev)}
+                  title="Toggle volumetric procedural nebulae and galaxies (M42, Carina, M31, etc.)."
+                >
+                  {showNebulae ? 'Nebulae on' : 'Show nebulae'}
+                </button>
+              </div>
+              <ul className="notable-list">
+                {DEEP_SKY_NEBULAE.slice(0, 5).map((nebula) => (
+                  <li key={nebula.id}>
+                    <button
+                      className="notable-btn"
+                      onClick={() => onSelectNebula?.(nebula)}
+                      title={`${nebula.name} (${nebula.kind}): ${nebula.description}`}
+                    >
+                      <span>☁ {nebula.catalogId} · {nebula.name}</span>
+                      <span>{nebula.distPc >= 10000 ? `${(nebula.distPc * 3.26156 / 1e6).toFixed(1)}M ly` : `${Math.round(nebula.distPc * 3.26156).toLocaleString()} ly`}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
 
             <div className="tab-section">
@@ -518,7 +647,7 @@ export default memo(function ControlPanel({
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">🗺 Observer sky</div>
+              <div className="tab-section-title">🗺 Observer sky &amp; AR compass</div>
               <div className="toggle-row">
                 <button
                   className={`toggle-btn ${observerSkyOnly ? 'active' : ''}`}
@@ -531,6 +660,18 @@ export default memo(function ControlPanel({
                   title="Show the full celestial sphere."
                 >Full sky</button>
               </div>
+              {onToggleGyro && (
+                <div className="toggle-row" style={{ marginTop: '6px' }}>
+                  <button
+                    className={`toggle-btn ${gyroEnabled ? 'active' : ''}`}
+                    style={{ width: '100%' }}
+                    onClick={onToggleGyro}
+                    title="Steer the observer zenith using your mobile/tablet gyroscope sensor."
+                  >
+                    {gyroEnabled ? '🧭 AR Gyro Compass: Active' : '🧭 Enable AR Gyro Compass'}
+                  </button>
+                </div>
+              )}
               <div className="control-help">{observerLocationLabel}</div>
             </div>
 
@@ -681,26 +822,92 @@ export default memo(function ControlPanel({
               subtitle="Toggle asterism guides and adjust glow/contrast for your preferred mood."
             />
             <div className="tab-section">
-              <div className="tab-section-title">🔭 Asterism overlay</div>
+              <div className="tab-section-title">🔭 Asterism &amp; Exoplanet overlays</div>
               <div className="toggle-row">
                 <button
                   className={`toggle-btn ${showConstellations ? 'active' : ''}`}
                   onClick={() => setShowConstellations(true)}
                   title="Show generated asterism guide lines."
-                >Show</button>
+                >Asterisms On</button>
                 <button
                   className={`toggle-btn ${!showConstellations ? 'active' : ''}`}
                   onClick={() => setShowConstellations(false)}
                   title="Hide asterism guide lines."
-                >Hide</button>
+                >Asterisms Off</button>
               </div>
+              <div className="toggle-row" style={{ marginTop: '6px' }}>
+                <button
+                  className={`toggle-btn ${showExoplanets ? 'active' : ''}`}
+                  onClick={() => setShowExoplanets?.(true)}
+                  title="Show confirmed exoplanet host rings and labels."
+                >🪐 Exoplanets On</button>
+                <button
+                  className={`toggle-btn ${!showExoplanets ? 'active' : ''}`}
+                  onClick={() => setShowExoplanets?.(false)}
+                  title="Hide exoplanet host rings."
+                >Exoplanets Off</button>
+              </div>
+              <div className="toggle-row" style={{ marginTop: '6px' }}>
+                <button
+                  className={`toggle-btn ${showNebulae ? 'active' : ''}`}
+                  onClick={() => setShowNebulae?.(true)}
+                  title="Show volumetric deep-sky nebula clouds."
+                >☁ Nebulae On</button>
+                <button
+                  className={`toggle-btn ${!showNebulae ? 'active' : ''}`}
+                  onClick={() => setShowNebulae?.(false)}
+                  title="Hide deep-sky nebula clouds."
+                >Nebulae Off</button>
+              </div>
+              <div className="toggle-row" style={{ marginTop: '6px' }}>
+                <button
+                  className={`toggle-btn ${showMeteors ? 'active' : ''}`}
+                  onClick={() => setShowMeteors?.(true)}
+                  title="Show live meteor shower streaks radiating across the sky dome."
+                >☄ Meteors On</button>
+                <button
+                  className={`toggle-btn ${!showMeteors ? 'active' : ''}`}
+                  onClick={() => setShowMeteors?.(false)}
+                  title="Hide meteor shower particles."
+                >Meteors Off</button>
+              </div>
+              {showMeteors && (
+                <div className="hem-chips" style={{ flexWrap: 'wrap', marginTop: '6px' }}>
+                  {METEOR_SHOWERS.map((shower) => (
+                    <button
+                      key={shower.id}
+                      className={`hem-chip${activeMeteorShowerId === shower.id ? ' active' : ''}`}
+                      onClick={() => setActiveMeteorShowerId?.(shower.id)}
+                      title={`${shower.name} · Peak ${shower.peak} · ZHR ${shower.zhr}`}
+                    >
+                      {shower.name}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="control-help">
                 Generated visual guides — not official IAU boundaries.
               </div>
             </div>
             <div className="tab-section">
+              <div className="tab-section-title">🌍 Sky culture</div>
+              <select
+                className="search-input"
+                value={skyCulture}
+                onChange={(e) => onSelectSkyCulture?.(e.target.value)}
+                title="Switch star constellation tradition across cultures."
+              >
+                {SKY_CULTURES.map((culture) => (
+                  <option key={culture.id} value={culture.id}>
+                    {culture.label}
+                  </option>
+                ))}
+              </select>
+              <div className="control-help">{activeCulture.description}</div>
+            </div>
+            <div className="tab-section">
               <div className="tab-section-title">🎛 Theme</div>
-              <div className="toggle-row">
+              <div className="theme-preset-grid">
                 {Object.values(THEME_PRESETS).map((preset) => (
                   <button
                     key={preset.id}
@@ -755,7 +962,54 @@ export default memo(function ControlPanel({
                   title="Adjust rendered sun glow strength."
                   onChange={(e) => onSetAppearanceValue('sunOpacity', Number(e.target.value))} />
               </label>
+              <label className="mini-control">
+                <span>Milky Way</span>
+                <input type="range" min={0} max={1.5} step={0.01}
+                  value={appearance.milkyWayOpacity ?? 0.72}
+                  title="Adjust procedural galactic plane, dust lanes, and bulge intensity."
+                  onChange={(e) => onSetAppearanceValue('milkyWayOpacity', Number(e.target.value))} />
+              </label>
             </div>
+            <div className="tab-section">
+              <div className="tab-section-title">🎞 Filmic color grade</div>
+              <div className="toggle-row" style={{ marginBottom: '6px' }}>
+                <button
+                  className={`toggle-btn ${colorGradingEnabled ? 'active' : ''}`}
+                  onClick={() => setColorGradingEnabled?.(true)}
+                  title="Enable filmic tone mapping, contrast, saturation, and vignette."
+                >Grade On</button>
+                <button
+                  className={`toggle-btn ${!colorGradingEnabled ? 'active' : ''}`}
+                  onClick={() => setColorGradingEnabled?.(false)}
+                  title="Show bloom-only output without color grading."
+                >Raw Bloom</button>
+              </div>
+              {colorGradingEnabled && (
+                <select
+                  className="search-input"
+                  value={toneMappingMode}
+                  onChange={(e) => setToneMappingMode?.(e.target.value)}
+                  title="Choose filmic tone-mapping curve."
+                >
+                  <option value="auto">Tone map: Auto (by theme)</option>
+                  <option value="ACES_FILMIC">Tone map: ACES Filmic</option>
+                  <option value="AGX">Tone map: AgX</option>
+                  <option value="REINHARD2">Tone map: Reinhard 2</option>
+                </select>
+              )}
+            </div>
+            {onCapturePostcard && (
+              <div className="tab-section">
+                <button
+                  className="toggle-btn active"
+                  style={{ width: '100%' }}
+                  onClick={onCapturePostcard}
+                  title="Capture and download a high-res PNG postcard with sky metadata."
+                >
+                  📸 Capture Postcard PNG
+                </button>
+              </div>
+            )}
           </>
         )}
 
@@ -789,7 +1043,8 @@ export default memo(function ControlPanel({
                         <span>{result.label}</span>
                         <small>
                           {result.type === 'star' ? '★ Star'
-                            : result.type === 'iau-constellation' ? '⬡ IAU' : '◎ Group'}
+                            : result.type === 'nebula' ? '☁ DSO'
+                            : result.type === 'iau-constellation' ? '⬡ Sky' : '◎ Group'}
                         </small>
                       </button>
                     </li>
@@ -801,37 +1056,64 @@ export default memo(function ControlPanel({
               )}
             </div>
 
-            {/* ── Zodiac ── */}
+            {/* ── Sky Culture ── */}
             <div className="find-section">
               <div className="find-section-header">
-                <span className="find-section-title">♈ Zodiac Belt</span>
-                <button
-                  className={`highlight-all-btn${highlightAllZodiac ? ' active' : ''}`}
-                  onClick={() => setHighlightAllZodiac(!highlightAllZodiac)}
-                  title="Highlight all zodiac constellation lines + ecliptic ring"
-                >
-                  {highlightAllZodiac ? 'Ring on' : 'Show ring'}
-                </button>
+                <span className="find-section-title">🌍 Sky Culture</span>
+                <span className="find-count">{activeCulture.shortLabel}</span>
               </div>
-              <div className="zodiac-grid">
-                {ZODIAC_CONSTELLATIONS.map((c) => (
+              <div className="hem-chips" style={{ flexWrap: 'wrap' }}>
+                {SKY_CULTURES.map((culture) => (
                   <button
-                    key={c.id}
-                    className={`zodiac-chip${selectedIauConstellation?.id === c.id ? ' active' : ''}`}
-                    onClick={() => onSelectIauConstellation(c)}
-                    title={c.name}
+                    key={culture.id}
+                    className={`hem-chip${skyCulture === culture.id ? ' active' : ''}`}
+                    onClick={() => onSelectSkyCulture?.(culture.id)}
+                    title={culture.description}
                   >
-                    <span className="zodiac-symbol">{c.symbol}</span>
-                    <span className="zodiac-abbr">{c.abbr}</span>
+                    {culture.shortLabel}
                   </button>
                 ))}
               </div>
+              <div className="control-help" style={{ marginTop: '4px' }}>
+                {activeCulture.description}
+              </div>
             </div>
+
+            {/* ── Zodiac ── */}
+            {skyCulture === 'iau' && (
+              <div className="find-section">
+                <div className="find-section-header">
+                  <span className="find-section-title">♈ Zodiac Belt</span>
+                  <button
+                    className={`highlight-all-btn${highlightAllZodiac ? ' active' : ''}`}
+                    onClick={() => setHighlightAllZodiac(!highlightAllZodiac)}
+                    title="Highlight all zodiac constellation lines + ecliptic ring"
+                  >
+                    {highlightAllZodiac ? 'Ring on' : 'Show ring'}
+                  </button>
+                </div>
+                <div className="zodiac-grid">
+                  {ZODIAC_CONSTELLATIONS.map((c) => (
+                    <button
+                      key={c.id}
+                      className={`zodiac-chip${selectedIauConstellation?.id === c.id ? ' active' : ''}`}
+                      onClick={() => onSelectIauConstellation(c)}
+                      title={c.name}
+                    >
+                      <span className="zodiac-symbol">{c.symbol}</span>
+                      <span className="zodiac-abbr">{c.abbr}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* ── All Constellations ── */}
             <div className="find-section">
               <div className="find-section-header">
-                <span className="find-section-title">⬡ Constellations</span>
+                <span className="find-section-title">
+                  ⬡ {skyCulture === 'iau' ? 'Constellations' : `${activeCulture.shortLabel} Asterisms`}
+                </span>
                 <span className="find-count">{iauResults.length}</span>
               </div>
               <div className="hem-chips">
@@ -843,24 +1125,28 @@ export default memo(function ControlPanel({
                     title={`Filter to ${l === 'Eq' ? 'equatorial' : l === 'All' ? 'all hemispheres' : `${l === 'N' ? 'northern' : 'southern'} hemisphere`}.`}
                   >{l}</button>
                 ))}
-                <button
-                  className={`hem-chip zodiac-toggle${iauOnlyZodiac ? ' active' : ''}`}
-                  onClick={() => setIauOnlyZodiac(!iauOnlyZodiac)}
-                  title="Show only zodiac constellations."
-                >♈</button>
+                {skyCulture === 'iau' && (
+                  <button
+                    className={`hem-chip zodiac-toggle${iauOnlyZodiac ? ' active' : ''}`}
+                    onClick={() => setIauOnlyZodiac(!iauOnlyZodiac)}
+                    title="Show only zodiac constellations."
+                  >♈</button>
+                )}
               </div>
-              <select
-                className="search-input"
-                value={iauFamily}
-                onChange={(e) => setIauFamily(e.target.value)}
-                style={{ marginTop: '4px' }}
-                title="Filter official constellations by IAU family."
-              >
-                <option value="all">All families</option>
-                {IAU_FAMILIES.map((f) => (
-                  <option key={f} value={f}>{f}</option>
-                ))}
-              </select>
+              {skyCulture === 'iau' && (
+                <select
+                  className="search-input"
+                  value={iauFamily}
+                  onChange={(e) => setIauFamily(e.target.value)}
+                  style={{ marginTop: '4px' }}
+                  title="Filter official constellations by IAU family."
+                >
+                  <option value="all">All families</option>
+                  {IAU_FAMILIES.map((f) => (
+                    <option key={f} value={f}>{f}</option>
+                  ))}
+                </select>
+              )}
               <input
                 className="search-input"
                 type="text"

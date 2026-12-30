@@ -71,16 +71,33 @@ Hover over any star to see:
 ```
 star-map/
 ├── public/
-│   ├── stars.bin          # HYG v3.8 binary — 83 479 stars, 44 bytes each
-│   └── stars-names.json   # 436 named stars (HIP ID → proper name)
+│   ├── stars.bin                  # HYG v3.8 binary — 83 479 stars, 44 bytes each
+│   └── stars-names.json           # 436 named stars (HIP ID → proper name)
 └── src/
-    ├── main.jsx            # React entry point
-    ├── App.jsx             # Root: state, UI, Canvas composition
-    ├── StarField.jsx       # THREE.Points geometry, GLSL shaders, raycasting
-    ├── CameraController.jsx# OrbitControls + smooth mode-transition camera reposition
-    ├── useStarData.js      # Binary parser, percentile ranks, proper-motion arrays
-    ├── index.css           # All styles
-    └── App.css             # App-level layout
+    ├── main.jsx                   # React entry point
+    ├── App.jsx                    # Root: state orchestration, Canvas composition, HUD routing
+    ├── StarField.jsx              # THREE.Points geometry, GLSL shaders, raycasting, 3D line overlays
+    ├── BurningSun.jsx             # Procedural central sun: 3D fBM plasma, volumetric corona & solar wind
+    ├── MilkyWayBackdrop.jsx       # J2000 galactic-aligned 3D fBM Milky Way & Great Rift dust lanes
+    ├── DeepSkyNebulae.jsx         # Volumetric procedural nebulae & galaxies (M42, Carina, M31, ...)
+    ├── deepSkyCatalog.js          # Pure JS J2000 deep-sky catalog & morph projection helper
+    ├── CelestialParticles.jsx     # Fly-to warp streaks & live meteor shower radiant particles
+    ├── meteorCatalog.js           # Pure JS annual meteor shower radiants catalog
+    ├── skyCultures.js             # Cultural sky maps (IAU, Chinese, Arabic, Norse, Egyptian, Polynesian, Vedic)
+    ├── exoplanets.js              # Curated confirmed exoplanet host catalog (HIP IDs)
+    ├── CameraController.jsx       # OrbitControls, keyboard shortcuts, smooth camera slews
+    ├── SceneBloom.jsx             # Lazy-loaded Bloom + filmic color grading & tone mapping (ACES/AgX)
+    ├── ControlPanel.jsx           # 5-tab side panel (Explore, Time, Style, Saved, IAU 88)
+    ├── StarTooltip.jsx            # Selected/hovered star HUD card & scale comparisons
+    ├── Tooltips.jsx               # Constellation/IAU tooltips, off-screen arrow, Wiki preview, fallbacks
+    ├── useStarData.js             # Binary parser, percentile ranks, proper-motion & temperature arrays
+    ├── starColor.js               # Distance-rank & B–V spectral RGB color ramps
+    ├── constellations.js          # Heuristic bright-star asterism builder
+    ├── iauConstellations.js       # Official 88 IAU constellation metadata & zodiac list
+    ├── iauConstellationLines.js   # 88 IAU constellation 3D line segments & star index snapping
+    ├── constants.js               # Shared presets, milestones, and astronomical constants
+    ├── utils.js                   # Sidereal horizon math, URL preset encoding, and helpers
+    └── index.css                  # Application styles & glassmorphic UI theme
 ```
 
 ---
@@ -110,7 +127,7 @@ Each star is **11 × float32LE**:
 |---------|---------|------|
 | React | 19 | UI & state |
 | `@react-three/fiber` | 9 | React renderer for Three.js |
-| `@react-three/drei` | 10 | OrbitControls |
+| `@react-three/drei` | 10 | OrbitControls & 3D Text |
 | `@react-three/postprocessing` | 3 | Bloom |
 | Three.js | 0.184 | 3D engine |
 | Vite | 8 | Dev server & bundler |
@@ -131,6 +148,6 @@ Each star is **11 × float32LE**:
 ## Performance Notes
 
 - All geometry is built once with `Float32Array` + `useMemo` — no per-frame allocations
-- Uniforms (`uTime`, `uMaxDistPc`) are updated only when sliders change, via `useEffect`
-- Raycasting uses a spatial threshold proportional to star size; only runs on `pointermove`
+- Shader uniforms (`uTime`, `uMorph`, `uMaxDistPc`, etc.) are memoized and updated in `useFrame` without recreating uniform objects on React renders
+- Dynamic constellation and IAU line buffers use dirty-check keys so `BufferAttribute` uploads only occur when morph, time offset, or filter inputs change
 - Target: **~83 k stars at 60 fps** on a mid-range GPU

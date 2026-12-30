@@ -1,4 +1,6 @@
 import { memo } from 'react';
+import { getExoplanetHostByHip } from './exoplanets';
+import { computeStarPairDistancePc } from './utils';
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
@@ -49,6 +51,10 @@ export const StarTooltip = memo(function StarTooltip({
   onToggleFavorite,
   onOpenWiki,
   onShareTarget,
+  anchorStar = null,
+  onFlyToStar,
+  onReturnToSun,
+  onCapturePostcard,
 }) {
   if (!star) return null;
   const tooltipName = star.name?.trim() || 'Unnamed star';
@@ -64,6 +70,12 @@ export const StarTooltip = memo(function StarTooltip({
   const brightnessMeter = clamp01((8 - star.mag) / 10);
   const temperatureMeter = clamp01(((temp ?? 5500) - 2500) / 9500);
   const distanceMeter = clamp01(Math.log10(star.dist + 1) / 5);
+  const exoplanetHost = getExoplanetHostByHip(star.hip);
+  const isCurrentAnchor = anchorStar != null && anchorStar.idx === star.idx;
+  const pairDistPc = (anchorStar && !isCurrentAnchor)
+    ? computeStarPairDistancePc(anchorStar, star)
+    : null;
+  const pairDistLy = pairDistPc != null ? pairDistPc * 3.26156 : null;
 
   return (
     <div
@@ -75,6 +87,11 @@ export const StarTooltip = memo(function StarTooltip({
           <div className="tooltip-name">{tooltipName}</div>
           <div className="tooltip-header-actions">
             {star.hip > 0 && <div className="tooltip-id">HIP {star.hip}</div>}
+            {exoplanetHost && (
+              <div className="tooltip-id exo-badge" title="Confirmed exoplanet host system">
+                🪐 {exoplanetHost.planetCount}
+              </div>
+            )}
             {onToggleFavorite && (
               <button className="tooltip-action-btn" onClick={() => onToggleFavorite(star)}>
                 {isFavorite ? '★ Saved' : '☆ Save'}
@@ -97,9 +114,16 @@ export const StarTooltip = memo(function StarTooltip({
         </div>
       </div>
 
+      {pairDistLy != null && (
+        <div className="tooltip-anchor-distance">
+          <span>Distance from {anchorStar.name}</span>
+          <strong>{pairDistLy.toFixed(1)} ly ({pairDistPc.toFixed(2)} pc)</strong>
+        </div>
+      )}
+
       <div className="tooltip-stats-grid">
         <div className="tooltip-stat-card">
-          <span>Distance</span>
+          <span>Distance (from Sun)</span>
           <strong>{ly} ly</strong>
           <small>({star.dist.toFixed(2)} pc)</small>
         </div>
@@ -136,6 +160,23 @@ export const StarTooltip = memo(function StarTooltip({
         </div>
       </div>
 
+      {exoplanetHost && (
+        <div className="tooltip-exoplanets">
+          <div className="tooltip-exoplanets-title">
+            🪐 {exoplanetHost.systemName} System · {exoplanetHost.planetCount} Confirmed Planet{exoplanetHost.planetCount > 1 ? 's' : ''}
+          </div>
+          <div className="tooltip-exoplanets-list">
+            {exoplanetHost.planets.map((planet) => (
+              <div key={planet.name} className={`exoplanet-chip${planet.hz ? ' hz' : ''}`}>
+                <strong>{planet.name}</strong>
+                <span>{planet.type} · {planet.period}</span>
+                {planet.hz && <em className="hz-tag">Habitable Zone</em>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {(earthTechYears < 1e7 || approxRadiusRsun) && (
         <details className="tooltip-expandable">
           <summary>Context &amp; scale</summary>
@@ -163,17 +204,21 @@ export const StarTooltip = memo(function StarTooltip({
             )}
             <div className="size-compare">
               <div className="size-compare-item">
-                <div className="size-orb sun" />
+                <div className="size-orb-stage">
+                  <div className="size-orb sun" />
+                </div>
                 <small>The Sun</small>
               </div>
               <div className="size-compare-item">
-                <div
-                  className="size-orb star"
-                  style={{
-                    transform: `scale(${scaleRatio})`,
-                    background: accentColor || '#ffd27a',
-                  }}
-                />
+                <div className="size-orb-stage">
+                  <div
+                    className="size-orb star"
+                    style={{
+                      transform: `scale(${scaleRatio})`,
+                      background: accentColor || '#ffd27a',
+                    }}
+                  />
+                </div>
                 <small>This star</small>
               </div>
             </div>
@@ -182,6 +227,15 @@ export const StarTooltip = memo(function StarTooltip({
       )}
 
       <div className="tooltip-actions-row">
+        {onFlyToStar && (
+          <button
+            className="tooltip-action-btn"
+            onClick={() => (isCurrentAnchor ? onReturnToSun?.() : onFlyToStar(star))}
+            title="Warp camera to orbit this star in 3D space"
+          >
+            {isCurrentAnchor ? '☀ Return to Sun' : '🚀 Fly to star'}
+          </button>
+        )}
         {onOpenWiki && (
           <button className="tooltip-action-btn" onClick={() => onOpenWiki(tooltipName)}>
             Wiki
@@ -191,10 +245,20 @@ export const StarTooltip = memo(function StarTooltip({
           <button className="tooltip-action-btn" onClick={() => onShareTarget({
             kind: 'star',
             hip: star.hip,
+            idx: star.idx,
             label: tooltipName,
           })}
           >
             Share view
+          </button>
+        )}
+        {onCapturePostcard && (
+          <button
+            className="tooltip-action-btn"
+            onClick={onCapturePostcard}
+            title="Download a high-resolution PNG postcard of the current sky"
+          >
+            📸 Postcard
           </button>
         )}
       </div>

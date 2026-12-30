@@ -7,6 +7,7 @@ export function ConstellationTooltip({
   onToggleFavorite,
   onShareTarget,
   onOpenWiki,
+  onCapturePostcard,
 }) {
   if (!constellation) return null;
   const distancesLy = starsInConstellation.map((star) => star.dist * 3.26156);
@@ -63,6 +64,11 @@ export function ConstellationTooltip({
             Share view
           </button>
         )}
+        {onCapturePostcard && (
+          <button className="tooltip-action-btn" onClick={onCapturePostcard}>
+            📸 Postcard
+          </button>
+        )}
       </div>
       <div className="tooltip-footnote">
         Click any highlighted star to inspect it individually.
@@ -71,16 +77,20 @@ export function ConstellationTooltip({
   );
 }
 
-export function IauConstellationTooltip({ constellation, onOpenWiki, onClearFocus }) {
+export function IauConstellationTooltip({ constellation, onOpenWiki, onClearFocus, onCapturePostcard }) {
   if (!constellation) return null;
+  const isCultural = Boolean(constellation.cultureLabel || constellation.meaning);
   return (
     <div className="star-tooltip iau-tooltip">
       <div className="tooltip-header">
         <div className="tooltip-name-row">
-          <div className="tooltip-name">{constellation.name}</div>
+          <div className="tooltip-name">
+            {constellation.name}
+            {constellation.nativeName ? ` · ${constellation.nativeName}` : ''}
+          </div>
           <div className="tooltip-header-actions">
             <div className="tooltip-id">{constellation.abbr}</div>
-            <div className="tooltip-id">IAU official</div>
+            <div className="tooltip-id">{isCultural ? constellation.cultureLabel : 'IAU official'}</div>
             {onClearFocus && (
               <button className="tooltip-action-btn" onClick={onClearFocus}>
                 Clear
@@ -96,15 +106,25 @@ export function IauConstellationTooltip({ constellation, onOpenWiki, onClearFocu
           <small>Best viewed from this sky region</small>
         </div>
         <div className="tooltip-stat-card">
-          <span>Family</span>
+          <span>{isCultural ? 'Tradition' : 'Family'}</span>
           <strong>{constellation.family}</strong>
-          <small>Traditional grouping</small>
+          <small>{isCultural ? (constellation.region || 'Cultural asterism') : 'Traditional grouping'}</small>
         </div>
       </div>
-      <div className="tooltip-row">
-        <span>Zodiac</span>
-        <span>{constellation.zodiac ? 'Yes' : 'No'}</span>
-      </div>
+      {isCultural && constellation.meaning && (
+        <div className="tooltip-row" style={{ alignItems: 'flex-start', gap: '10px' }}>
+          <span>Lore</span>
+          <span style={{ textAlign: 'right', maxWidth: '240px', lineHeight: 1.4 }}>
+            {constellation.meaning}
+          </span>
+        </div>
+      )}
+      {!isCultural && (
+        <div className="tooltip-row">
+          <span>Zodiac</span>
+          <span>{constellation.zodiac ? 'Yes' : 'No'}</span>
+        </div>
+      )}
       <div className="tooltip-row">
         <span>Best season</span>
         <span>{constellation.bestSeason}</span>
@@ -115,10 +135,16 @@ export function IauConstellationTooltip({ constellation, onOpenWiki, onClearFocu
             Wiki preview
           </button>
         )}
+        {onCapturePostcard && (
+          <button className="tooltip-action-btn" onClick={onCapturePostcard}>
+            📸 Postcard
+          </button>
+        )}
       </div>
       <div className="tooltip-footnote">
-        Official constellations are sky regions. Pattern lines in this map are
-        simplified visual aids and can look different from reference charts.
+        {isCultural
+          ? 'Cultural star pattern mapped directly onto Hipparcos stars—follows 3D Space, Time Travel, and H–R Diagram morphs.'
+          : 'Official constellations are sky regions. Pattern lines in this map are simplified visual aids and can look different from reference charts.'}
       </div>
     </div>
   );

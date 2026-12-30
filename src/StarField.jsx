@@ -4,6 +4,8 @@ import { Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { getDistanceColorRGB, getSpectralColorRGB, getStarColorRGB } from './starColor';
 import { buildConstellationModel } from './constellations';
+import { computeStarHrPosition } from './utils';
+import { EXOPLANET_HIP_SET, getExoplanetHostByHip } from './exoplanets';
 
 // NOTE: keep identical to MAS_TO_RAD in App.jsx — both GPU vertex shader and CPU raycasting must agree
 const MAS_TO_RAD = 4.84813681e-9;
@@ -23,7 +25,7 @@ function spectralColor(ci, out, i) {
   out[i * 3 + 2] = b;
 }
 
-function computeStarPosition(data, idx, timeOffset, morph) {
+function computeStarPosition(data, idx, timeOffset, morph, hrMorph = 0, hrPositions = null) {
   if (!data || idx == null || idx < 0 || idx >= data.count) return null;
   const ra = data.raRads[idx] + data.pmRas[idx] * timeOffset * MAS_TO_RAD;
   const dec = Math.max(
@@ -43,7 +45,26 @@ function computeStarPosition(data, idx, timeOffset, morph) {
   const spaceRadius = 1 + 14 * Math.pow(distNorm, 0.85);
   const radius = 1 + (spaceRadius - 1) * morph;
 
-  return [x * radius, y * radius, z * radius];
+  let sx = x * radius;
+  let sy = y * radius;
+  let sz = z * radius;
+
+  if (hrMorph > 0.0005) {
+    let hx, hy, hz;
+    if (hrPositions) {
+      const i3 = idx * 3;
+      hx = hrPositions[i3];
+      hy = hrPositions[i3 + 1];
+      hz = hrPositions[i3 + 2];
+    } else {
+      [hx, hy, hz] = computeStarHrPosition(data.cis[idx], data.mags[idx], data.distPcs[idx]);
+    }
+    sx += (hx - sx) * hrMorph;
+    sy += (hy - sy) * hrMorph;
+    sz += (hz - sz) * hrMorph;
+  }
+
+  return [sx, sy, sz];
 }
 
 // Allocation-free version: writes directly into typed array at offset `off`
@@ -131,12 +152,14 @@ const vertexShader = /* glsl */ `
   attribute float aDistPc;
   attribute float aTempK;
   attribute float aTwinkle;
+  attribute vec3  aHrPos;
 
   uniform float uTime;
   uniform float uAnimTime;
   uniform float uMaxDistPc;
   uniform float uPointScale;
   uniform float uMorph;
+  uniform float uHrMorph;
   uniform float uCatalogMaxDistPc;
   uniform vec3 uObserverDir;
 
@@ -162,7 +185,8 @@ const vertexShader = /* glsl */ `
     float spaceRadius = mix(1.0, 15.0, pow(distNorm, 0.85));
     vec3 spherePos = movedPos;
     vec3 spacePos = movedPos * spaceRadius;
-    vec3 finalPos = mix(spherePos, spacePos, uMorph);
+    vec3 skyOrSpacePos = mix(spherePos, spacePos, uMorph);
+    vec3 finalPos = mix(skyOrSpacePos, aHrPos, uHrMorph);
 
     vColor   = aColor;
     vDist    = aDistPc;
@@ -175,7 +199,7 @@ const vertexShader = /* glsl */ `
 
     vec4 mvPosition = modelViewMatrix * vec4(finalPos, 1.0);
     float camDist = -mvPosition.z;
-    float spaceBoost = mix(1.0, 1.95, pow(uMorph, 1.18));
+    float spaceBoost = mix(1.0, 1.95, max(pow(uMorph, 1.18), uHrMorph * 0.55));
     gl_PointSize = (aSize * uPointScale * vTwinkle * spaceBoost) / max(camDist, 1.0);
     gl_Position  = projectionMatrix * mvPosition;
   }
@@ -189,6 +213,7 @@ const fragmentShader = /* glsl */ `
   uniform float uVisibleFromEarthOnly;
   uniform float uObserverSkyOnly;
   uniform float uMorph;
+  uniform float uHrMorph;
   uniform float uShimmerIntensity;
   uniform float uStarIntensity;
   uniform float uTempFilterEnabled;
@@ -225,11 +250,12 @@ const fragmentShader = /* glsl */ `
     float twinkle = 0.85 + 0.35 * vTwinkle;
     float shimmer = mix(1.0, twinkle, clamp(uShimmerIntensity, 0.0, 1.0));
     float shimmerBoost = 1.0 + max(0.0, uShimmerIntensity - 1.0) * 0.35;
-    float spaceBoost = mix(1.0, 1.7, pow(uMorph, 1.2));
+    float modeBoost = max(pow(uMorph, 1.2), uHrMorph * 0.65);
+    float spaceBoost = mix(1.0, 1.7, modeBoost);
     vec3 color = vColor * shimmer * shimmerBoost * uStarIntensity;
     gl_FragColor = vec4(
       color * (glow + corona * 0.5) * spaceBoost,
-      (glow + corona * 0.3) * fade * shimmer * mix(1.0, 1.22, uMorph)
+      (glow + corona * 0.3) * fade * shimmer * mix(1.0, 1.22, max(uMorph, uHrMorph))
     );
   }
 `;
@@ -239,6 +265,9 @@ export function StarField({
   data,
   colorMode,
   viewMorph,
+  hrDiagramMode = false,
+  showExoplanets = false,
+  anchorStarIndex = null,
   timeOffset,
   maxDistPc,
   visibleFromEarthOnly,
@@ -271,6 +300,7 @@ export function StarField({
   iauZodiacLineIndexPairs = null,
   selectedIauConstellationId = null,
   highlightAllZodiac = false,
+  skyCultureAccentColor = '#3355aa',
   onConstellationOffscreen = null,
   constellationTargetRef = null,
 }) {
@@ -286,16 +316,22 @@ export function StarField({
   const observerRingRef = useRef();
   const constellationMarkerRefs = useRef([]);
   const constellationLabelRefs = useRef([]);
+  const constellationNameLabelRef = useRef();
+  const constellationLineSegmentsRef = useRef();
   const { gl, camera } = useThree();
   const pointScale = useMemo(() => 800 * (gl.getPixelRatio() || 1), [gl]);
   const morphRef = useRef(viewMorph);
   const morphTargetRef = useRef(viewMorph);
+  const hrMorphRef = useRef(hrDiagramMode ? 1 : 0);
   const selectionProgressRef = useRef(0);
   const selectionTargetRef = useRef(0);
   const connectorLineRef = useRef();
   const selectedCoreRef = useRef();
   const connectorPulseRefs = useRef([]);
   const connectorPositionAttrRef = useRef();
+  const exoplanetRingRefs = useRef([]);
+  const exoplanetLabelRefs = useRef([]);
+  const anchorBeaconRef = useRef();
   const lastHoverUpdateRef = useRef(0);
   const lastHoverIdxRef = useRef(null);
   const pendingHoverIdxRef = useRef(null);
@@ -306,6 +342,8 @@ export function StarField({
   const pickLocalPosRef = useRef(new THREE.Vector3());
   const pickWorldPosRef = useRef(new THREE.Vector3());
   const pickScreenPosRef = useRef(new THREE.Vector3());
+  const pickInvMatrixRef = useRef(new THREE.Matrix4());
+  const pickLocalRayRef = useRef(new THREE.Ray());
   const cameraDirectionRef = useRef(new THREE.Vector3(0, 0, 1));
   const observerDirectionRef = useRef(new THREE.Vector3(0, 0, 1));
   const observerRingQuaternionRef = useRef(new THREE.Quaternion());
@@ -313,6 +351,9 @@ export function StarField({
   const hoverRingQuaternionRef = useRef(new THREE.Quaternion());
   const hoverRingBaseNormalRef = useRef(new THREE.Vector3(0, 0, 1));
   const hoverClearDeadlineRef = useRef(0);
+  const lastConstellationHoverUpdateRef = useRef(0);
+  const lastConstellationHoverIdRef = useRef(null);
+  const constellationClearDeadlineRef = useRef(0);
   const cameraRightRef = useRef(new THREE.Vector3(1, 0, 0));
   const cameraUpRef = useRef(new THREE.Vector3(0, 1, 0));
   const labelWorldPosRef = useRef(new THREE.Vector3());
@@ -372,6 +413,46 @@ export function StarField({
     const [r, g, b] = getStarColorRGB(colorMode, data, selectedStarIndex);
     return new THREE.Color(r, g, b);
   }, [colorMode, data, selectedStarIndex]);
+
+  // Precompute 3D space radii, H–R Diagram positions, and matched Exoplanet host stars
+  const { hrPositions, spaceRadii, exoplanetHosts } = useMemo(() => {
+    if (!data) {
+      return {
+        hrPositions: new Float32Array(0),
+        spaceRadii: new Float32Array(0),
+        exoplanetHosts: [],
+      };
+    }
+    const hrPos = new Float32Array(data.count * 3);
+    const radii = new Float32Array(data.count);
+    const hosts = [];
+    const safeMaxDist = Math.max(data.maxDistPc, 1);
+    const invLogMax = 1 / Math.log2(safeMaxDist + 1);
+
+    for (let i = 0; i < data.count; i++) {
+      const distNorm = Math.max(0, Math.min(1, Math.log2(data.distPcs[i] + 1) * invLogMax));
+      radii[i] = 1 + 14 * Math.pow(distNorm, 0.85);
+
+      const [hx, hy, hz] = computeStarHrPosition(data.cis[i], data.mags[i], data.distPcs[i]);
+      const i3 = i * 3;
+      hrPos[i3] = hx;
+      hrPos[i3 + 1] = hy;
+      hrPos[i3 + 2] = hz;
+
+      const hip = Math.round(data.hipIds[i]);
+      if (hip > 0 && EXOPLANET_HIP_SET.has(hip)) {
+        const host = getExoplanetHostByHip(hip);
+        if (host) {
+          hosts.push({
+            idx: i,
+            hip,
+            host,
+          });
+        }
+      }
+    }
+    return { hrPositions: hrPos, spaceRadii: radii, exoplanetHosts: hosts };
+  }, [data]);
 
   // Only use refs for callbacks to avoid stale closures in event handlers
   const onHoverRef = useRef(onHoverStar);
@@ -508,7 +589,7 @@ export function StarField({
     }
     if (!observerSkyOnly) return true;
 
-    const local = computeStarPosition(data, idx, timeOffset, morphValue);
+    const local = computeStarPosition(data, idx, timeOffset, morphValue, hrMorphRef.current, hrPositions);
     if (!local) return false;
     const mag = Math.hypot(local[0], local[1], local[2]) || 1;
     const dot = (
@@ -519,6 +600,7 @@ export function StarField({
     return dot >= 0;
   }, [
     data,
+    hrPositions,
     maxDistPc,
     observerSkyOnly,
     temperatureFilterEnabled,
@@ -529,7 +611,7 @@ export function StarField({
   ]);
 
   const getBestVisibleHit = useCallback((e) => {
-    if (!data || !e.intersections || e.intersections.length === 0 || !groupRef.current) {
+    if (!data || !groupRef.current) {
       return null;
     }
 
@@ -537,7 +619,9 @@ export function StarField({
     const local = pickLocalPosRef.current;
     const world = pickWorldPosRef.current;
     const screen = pickScreenPosRef.current;
-    const outsideSphereMode = morphRef.current < 0.08 && camera.position.length() > 520;
+    const morphNow = morphRef.current;
+    const hrMorphNow = hrMorphRef.current;
+    const outsideSphereMode = morphNow < 0.08 && hrMorphNow < 0.08 && camera.position.length() > 520;
     if (outsideSphereMode) {
       cameraDirectionRef.current.copy(camera.position).normalize();
     }
@@ -545,15 +629,92 @@ export function StarField({
     let bestScore = Number.POSITIVE_INFINITY;
     const maxPointerDistanceSq = 0.0045;
 
-    for (let i = 0; i < e.intersections.length; i++) {
-      const hit = e.intersections[i];
-      const idx = hit.index;
-      if (idx == null || !isVisibleByFilters(idx)) continue;
+    // Fast path when in unmorphed sphere mode with intersections from <points>
+    const useMorphedRayCone = (
+      morphNow >= 0.02
+      || hrMorphNow >= 0.02
+      || Math.abs(timeOffset) >= 50
+      || !e.intersections
+      || e.intersections.length === 0
+    );
 
-      const pickMorph = outsideSphereMode ? 0 : morphRef.current;
-      const pos = computeStarPosition(data, idx, timeOffset, pickMorph);
-      if (!pos) continue;
-      local.set(pos[0], pos[1], pos[2]);
+    if (!useMorphedRayCone && e.intersections?.length) {
+      for (let i = 0; i < e.intersections.length; i++) {
+        const hit = e.intersections[i];
+        const idx = hit.index;
+        if (idx == null || !isVisibleByFilters(idx)) continue;
+
+        const pickMorph = outsideSphereMode ? 0 : morphNow;
+        const pos = computeStarPosition(data, idx, timeOffset, pickMorph, hrMorphNow, hrPositions);
+        if (!pos) continue;
+        local.set(pos[0], pos[1], pos[2]);
+        if (outsideSphereMode) {
+          const inv = 1 / (Math.hypot(local.x, local.y, local.z) || 1);
+          const facing =
+            local.x * inv * cameraDirectionRef.current.x
+            + local.y * inv * cameraDirectionRef.current.y
+            + local.z * inv * cameraDirectionRef.current.z;
+          if (facing < 0.1) continue;
+        }
+        world.copy(local).applyMatrix4(groupRef.current.matrixWorld);
+        screen.copy(world).project(camera);
+        const dx = screen.x - pointer.x;
+        const dy = screen.y - pointer.y;
+        const pointerDistanceSq = dx * dx + dy * dy;
+        if (pointerDistanceSq > maxPointerDistanceSq) continue;
+        const rayDistanceSq = e.ray.distanceSqToPoint(world);
+        const score = pointerDistanceSq * 0.85 + rayDistanceSq * 0.15;
+        if (score < bestScore) {
+          bestScore = score;
+          best = idx;
+        }
+      }
+      if (best != null) return best;
+    }
+
+    // Morph-aware & Time-Travel-aware CPU ray-cone star picker in local group space (< 0.25ms)
+    pickInvMatrixRef.current.copy(groupRef.current.matrixWorld).invert();
+    pickLocalRayRef.current.copy(e.ray).applyMatrix4(pickInvMatrixRef.current);
+    const ro = pickLocalRayRef.current.origin;
+    const rd = pickLocalRayRef.current.direction;
+    const maxAngleTan = 0.036;
+    const maxAngleTanSq = maxAngleTan * maxAngleTan;
+    const zeroTime = Math.abs(timeOffset) < 1e-3;
+    const basePos = data.positions;
+
+    for (let i = 0; i < data.count; i++) {
+      if (!isVisibleByFilters(i, morphNow)) continue;
+
+      let sx, sy, sz;
+      if (zeroTime) {
+        const i3 = i * 3;
+        const r = 1 + (spaceRadii[i] - 1) * morphNow;
+        sx = basePos[i3] * r;
+        sy = basePos[i3 + 1] * r;
+        sz = basePos[i3 + 2] * r;
+        if (hrMorphNow > 0.0005) {
+          sx += (hrPositions[i3] - sx) * hrMorphNow;
+          sy += (hrPositions[i3 + 1] - sy) * hrMorphNow;
+          sz += (hrPositions[i3 + 2] - sz) * hrMorphNow;
+        }
+      } else {
+        const pos = computeStarPosition(data, i, timeOffset, morphNow, hrMorphNow, hrPositions);
+        if (!pos) continue;
+        sx = pos[0];
+        sy = pos[1];
+        sz = pos[2];
+      }
+
+      const vx = sx - ro.x;
+      const vy = sy - ro.y;
+      const vz = sz - ro.z;
+      const tProj = vx * rd.x + vy * rd.y + vz * rd.z;
+      if (tProj <= 0) continue;
+      const lenSq = vx * vx + vy * vy + vz * vz;
+      const perpSq = lenSq - tProj * tProj;
+      if (perpSq > tProj * tProj * maxAngleTanSq) continue;
+
+      local.set(sx, sy, sz);
       if (outsideSphereMode) {
         const inv = 1 / (Math.hypot(local.x, local.y, local.z) || 1);
         const facing =
@@ -568,16 +729,16 @@ export function StarField({
       const dy = screen.y - pointer.y;
       const pointerDistanceSq = dx * dx + dy * dy;
       if (pointerDistanceSq > maxPointerDistanceSq) continue;
-      const rayDistanceSq = e.ray.distanceSqToPoint(world);
-      const score = pointerDistanceSq * 0.85 + rayDistanceSq * 0.15;
+      const angularScore = perpSq / (tProj * tProj + 1e-6);
+      const score = pointerDistanceSq * 0.88 + angularScore * 0.12;
       if (score < bestScore) {
         bestScore = score;
-        best = idx;
+        best = i;
       }
     }
 
     return best;
-  }, [camera, data, isVisibleByFilters, timeOffset]);
+  }, [camera, data, hrPositions, isVisibleByFilters, spaceRadii, timeOffset]);
 
   // Rebuild color attribute when mode changes
   useEffect(() => {
@@ -596,7 +757,7 @@ export function StarField({
     geo.attributes.aColor.needsUpdate = true;
   }, [colorMode, data]);
 
-  // Geometry (positions, sizes, pm attributes)
+  // Geometry (positions, sizes, pm attributes, H–R diagram attribute)
   const geometry = useMemo(() => {
     if (!data) return null;
     const geo = new THREE.BufferGeometry();
@@ -609,6 +770,7 @@ export function StarField({
     geo.setAttribute('aDistPc',  new THREE.BufferAttribute(data.distPcs,   1));
     geo.setAttribute('aTempK',   new THREE.BufferAttribute(data.tempKs,    1));
     geo.setAttribute('aMag',     new THREE.BufferAttribute(data.mags,      1));
+    geo.setAttribute('aHrPos',   new THREE.BufferAttribute(hrPositions,   3));
     const twinkles = new Float32Array(data.count);
     for (let i = 0; i < data.count; i++) {
       const seeded = Math.sin((i + 1) * 12.9898) * 43758.5453123;
@@ -622,11 +784,38 @@ export function StarField({
       distanceColor(data.distRanks[i], colorsInit, i);
     geo.setAttribute('aColor', new THREE.BufferAttribute(colorsInit, 3));
 
+    // Expanded bounding sphere so frustum culling & raycasting encompass 3D space (up to r=15)
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 16.0);
+
     return geo;
-  }, [data]);
+  }, [data, hrPositions]);
 
   // Rotation ref for sphere mesh
   const rotRef = useRef(0);
+  const lastConstellationFilterKeyRef = useRef('');
+  const lastSelectedConstellationKeyRef = useRef('');
+  const lastIauLinesKeyRef = useRef('');
+  const lastSelectedIauKeyRef = useRef('');
+  const selectedIauLocalCentroidRef = useRef(null);
+  const lastOffscreenStateRef = useRef(null);
+
+  const shaderUniforms = useMemo(() => ({
+    uTime: { value: 0 },
+    uAnimTime: { value: 0 },
+    uMaxDistPc: { value: 1e5 },
+    uPointScale: { value: pointScale },
+    uVisibleFromEarthOnly: { value: 0 },
+    uObserverSkyOnly: { value: 0 },
+    uObserverDir: { value: new THREE.Vector3(0, 0, 1) },
+    uMorph: { value: 0 },
+    uHrMorph: { value: 0 },
+    uShimmerIntensity: { value: 1 },
+    uStarIntensity: { value: 1 },
+    uTempFilterEnabled: { value: 0 },
+    uTempMinK: { value: 2400 },
+    uTempMaxK: { value: 14000 },
+    uCatalogMaxDistPc: { value: data?.maxDistPc ?? 1e5 },
+  }), [data?.maxDistPc, pointScale]);
 
   // Ecliptic ring geometry: great circle at 23.44° inclination (symbolic ecliptic)
   const eclipticPoints = useMemo(() => {
@@ -645,117 +834,180 @@ export function StarField({
   // eslint-disable-next-line react-hooks/immutability
   useFrame((state) => {
     morphRef.current += (morphTargetRef.current - morphRef.current) * 0.12;
+    if (Math.abs(morphTargetRef.current - morphRef.current) < 1e-4) {
+      morphRef.current = morphTargetRef.current;
+    }
+    const hrTarget = hrDiagramMode ? 1 : 0;
+    hrMorphRef.current += (hrTarget - hrMorphRef.current) * 0.12;
+    if (Math.abs(hrTarget - hrMorphRef.current) < 1e-4) {
+      hrMorphRef.current = hrTarget;
+    }
     if (materialRef.current) {
-      materialRef.current.uniforms.uMorph.value = morphRef.current;
-      materialRef.current.uniforms.uAnimTime.value = state.clock.elapsedTime;
-      materialRef.current.uniforms.uObserverSkyOnly.value = observerSkyOnly ? 1 : 0;
-      materialRef.current.uniforms.uObserverDir.value.copy(observerDirectionRef.current);
-      materialRef.current.uniforms.uShimmerIntensity.value = shimmerIntensity;
-      materialRef.current.uniforms.uStarIntensity.value = starIntensity;
-      materialRef.current.uniforms.uTempFilterEnabled.value = temperatureFilterEnabled ? 1 : 0;
-      materialRef.current.uniforms.uTempMinK.value = temperatureMinK;
-      materialRef.current.uniforms.uTempMaxK.value = temperatureMaxK;
+      const u = materialRef.current.uniforms;
+      u.uTime.value = timeOffset;
+      u.uMaxDistPc.value = maxDistPc;
+      u.uPointScale.value = pointScale;
+      u.uVisibleFromEarthOnly.value = visibleFromEarthOnly ? 1 : 0;
+      u.uCatalogMaxDistPc.value = data.maxDistPc;
+      u.uMorph.value = morphRef.current;
+      u.uHrMorph.value = hrMorphRef.current;
+      u.uAnimTime.value = state.clock.elapsedTime;
+      u.uObserverSkyOnly.value = observerSkyOnly ? 1 : 0;
+      u.uObserverDir.value.copy(observerDirectionRef.current);
+      u.uShimmerIntensity.value = shimmerIntensity;
+      u.uStarIntensity.value = starIntensity;
+      u.uTempFilterEnabled.value = temperatureFilterEnabled ? 1 : 0;
+      u.uTempMinK.value = temperatureMinK;
+      u.uTempMaxK.value = temperatureMaxK;
     }
 
-    if (!pausedRef.current && groupRef.current && morphRef.current < 0.999) {
-      rotRef.current += 0.00008 * (1 - morphRef.current);
-      groupRef.current.rotation.y = rotRef.current;
+    if (groupRef.current) {
+      if (hrMorphRef.current > 0.01) {
+        // Smoothly align group rotation to 0 so the H–R diagram faces the camera squarely
+        rotRef.current *= (1 - 0.12 * hrMorphRef.current);
+        groupRef.current.rotation.y = rotRef.current;
+      } else if (!pausedRef.current && morphRef.current < 0.999) {
+        rotRef.current += 0.00008 * (1 - morphRef.current);
+        groupRef.current.rotation.y = rotRef.current;
+      }
     }
+
+    // Constellation hover deadline: clear once expired (avoids hard-clear in onPointerLeave)
+    if (lastConstellationHoverIdRef.current != null && performance.now() >= constellationClearDeadlineRef.current) {
+      lastConstellationHoverIdRef.current = null;
+      onHoverConstellationRef.current?.(null);
+    }
+
+    const morphNow = morphRef.current;
+    const morphKey = morphNow.toFixed(4);
+    const obsDir = observerDirectionRef.current;
+    const filterStateKey = `${morphKey}|${timeOffset}|${maxDistPc}|${visibleFromEarthOnly ? 1 : 0}|${observerSkyOnly ? 1 : 0}|${obsDir.x.toFixed(3)},${obsDir.y.toFixed(3)},${obsDir.z.toFixed(3)}|${temperatureFilterEnabled ? 1 : 0}|${temperatureMinK}|${temperatureMaxK}`;
 
     const shouldDrawConstellations = showConstellations || Boolean(activeConstellation);
     if (constellationPositionAttrRef.current?.array && constellationPairs.length > 0) {
       if (!shouldDrawConstellations) {
         if (constellationMaterialRef.current) constellationMaterialRef.current.opacity = 0;
       } else {
-        const arr = constellationPositionAttrRef.current.array;
-        const compactMap = [];
-        let ptr = 0;
-        for (let i = 0; i < constellationPairs.length; i++) {
-          const [a, b] = constellationPairs[i];
-          if (!isVisibleByFilters(a, morphRef.current) || !isVisibleByFilters(b, morphRef.current)) {
-            continue;
+        if (lastConstellationFilterKeyRef.current !== filterStateKey) {
+          lastConstellationFilterKeyRef.current = filterStateKey;
+          const arr = constellationPositionAttrRef.current.array;
+          const compactMap = [];
+          let ptr = 0;
+          for (let i = 0; i < constellationPairs.length; i++) {
+            const [a, b] = constellationPairs[i];
+            if (!isVisibleByFilters(a, morphNow) || !isVisibleByFilters(b, morphNow)) {
+              continue;
+            }
+            if (!data || a < 0 || a >= data.count || b < 0 || b >= data.count) continue;
+            compactMap.push(i); // Track original pair index
+            // Use clamped variant to prevent lines from shooting behind the camera at high morph.
+            fillStarPositionClamped(data, a, timeOffset, morphNow, arr, ptr);
+            fillStarPositionClamped(data, b, timeOffset, morphNow, arr, ptr + 3);
+            ptr += 6;
           }
-          if (!data || a < 0 || a >= data.count || b < 0 || b >= data.count) continue;
-          compactMap.push(i); // Track original pair index
-          // Use clamped variant to prevent lines from shooting behind the camera at high morph.
-          fillStarPositionClamped(data, a, timeOffset, morphRef.current, arr, ptr);
-          fillStarPositionClamped(data, b, timeOffset, morphRef.current, arr, ptr + 3);
-          ptr += 6;
+          constellationCompactMapRef.current = compactMap;
+          while (ptr < arr.length) arr[ptr++] = 0;
+          constellationPositionAttrRef.current.needsUpdate = true;
+          const lsGeom = constellationLineSegmentsRef.current?.geometry;
+          if (lsGeom) lsGeom.boundingSphere = null;
+          if (ptr > 0) lsGeom?.setDrawRange(0, ptr / 3);
         }
-        constellationCompactMapRef.current = compactMap;
-        while (ptr < arr.length) arr[ptr++] = 0;
-        constellationPositionAttrRef.current.needsUpdate = true;
         if (constellationMaterialRef.current) {
           constellationMaterialRef.current.opacity = showConstellations
-            ? (0.038 + 0.028 * (1 - morphRef.current)) * constellationOpacity
+            ? (0.038 + 0.028 * (1 - morphNow)) * constellationOpacity
             : 0.016 * constellationOpacity;
         }
       }
     }
 
     if (selectedConstellationPositionAttrRef.current?.array) {
-      const arr = selectedConstellationPositionAttrRef.current.array;
+      const selectedConstKey = `${activeConstellation?.id ?? 'none'}|${filterStateKey}`;
       if (!activeConstellation || activeConstellation.pairIndexes.length === 0) {
-        arr.fill(0);
-        selectedConstellationPositionAttrRef.current.needsUpdate = true;
+        if (lastSelectedConstellationKeyRef.current !== 'none') {
+          lastSelectedConstellationKeyRef.current = 'none';
+          selectedConstellationPositionAttrRef.current.array.fill(0);
+          selectedConstellationPositionAttrRef.current.needsUpdate = true;
+        }
         if (selectedConstellationMaterialRef.current) selectedConstellationMaterialRef.current.opacity = 0;
       } else {
-        let ptr = 0;
-        for (const pairIndex of activeConstellation.pairIndexes) {
-          const [a, b] = constellationPairs[pairIndex] ?? [];
-          if (a == null || b == null) continue;
-          if (!isVisibleByFilters(a, morphRef.current) || !isVisibleByFilters(b, morphRef.current)) {
-            continue;
+        if (lastSelectedConstellationKeyRef.current !== selectedConstKey) {
+          lastSelectedConstellationKeyRef.current = selectedConstKey;
+          const arr = selectedConstellationPositionAttrRef.current.array;
+          let ptr = 0;
+          for (const pairIndex of activeConstellation.pairIndexes) {
+            const [a, b] = constellationPairs[pairIndex] ?? [];
+            if (a == null || b == null) continue;
+            if (!isVisibleByFilters(a, morphNow) || !isVisibleByFilters(b, morphNow)) {
+              continue;
+            }
+            const pa = computeStarPosition(data, a, timeOffset, morphNow);
+            const pb = computeStarPosition(data, b, timeOffset, morphNow);
+            if (!pa || !pb) continue;
+            arr[ptr++] = pa[0];
+            arr[ptr++] = pa[1];
+            arr[ptr++] = pa[2];
+            arr[ptr++] = pb[0];
+            arr[ptr++] = pb[1];
+            arr[ptr++] = pb[2];
           }
-          const pa = computeStarPosition(data, a, timeOffset, morphRef.current);
-          const pb = computeStarPosition(data, b, timeOffset, morphRef.current);
-          if (!pa || !pb) continue;
-          arr[ptr++] = pa[0];
-          arr[ptr++] = pa[1];
-          arr[ptr++] = pa[2];
-          arr[ptr++] = pb[0];
-          arr[ptr++] = pb[1];
-          arr[ptr++] = pb[2];
+          while (ptr < arr.length) arr[ptr++] = 0;
+          selectedConstellationPositionAttrRef.current.needsUpdate = true;
         }
-        while (ptr < arr.length) arr[ptr++] = 0;
-        selectedConstellationPositionAttrRef.current.needsUpdate = true;
         if (selectedConstellationMaterialRef.current) {
           selectedConstellationMaterialRef.current.opacity = selectedConstellation ? 0.34 : 0.24;
         }
       }
     }
 
-    // IAU constellation line dynamic position updates (follow stars through morph)
-    const morphNow = morphRef.current;
-    if (iauAllLinesPosAttrRef.current && iauAllLineIndexPairs?.length) {
-      const posArr = iauAllLinesPosAttrRef.current.array;
-      for (let i = 0; i < iauAllLineIndexPairs.length; i++) {
-        fillStarPositionClamped(data, iauAllLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+    // IAU constellation line dynamic position updates (only recompute when visible & morph/time changed)
+    const iauLinesKey = `${morphKey}|${timeOffset}|${Boolean(iauAllLinesPosAttrRef.current)}|${Boolean(iauZodiacLinesPosAttrRef.current)}`;
+    if (showConstellations && lastIauLinesKeyRef.current !== iauLinesKey) {
+      lastIauLinesKeyRef.current = iauLinesKey;
+      if (iauAllLinesPosAttrRef.current && iauAllLineIndexPairs?.length) {
+        const posArr = iauAllLinesPosAttrRef.current.array;
+        for (let i = 0; i < iauAllLineIndexPairs.length; i++) {
+          fillStarPositionClamped(data, iauAllLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+        }
+        iauAllLinesPosAttrRef.current.needsUpdate = true;
       }
-      iauAllLinesPosAttrRef.current.needsUpdate = true;
-    }
-    if (iauZodiacLinesPosAttrRef.current && iauZodiacLineIndexPairs?.length) {
-      const posArr = iauZodiacLinesPosAttrRef.current.array;
-      for (let i = 0; i < iauZodiacLineIndexPairs.length; i++) {
-        fillStarPositionClamped(data, iauZodiacLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+      if (iauZodiacLinesPosAttrRef.current && iauZodiacLineIndexPairs?.length) {
+        const posArr = iauZodiacLinesPosAttrRef.current.array;
+        for (let i = 0; i < iauZodiacLineIndexPairs.length; i++) {
+          fillStarPositionClamped(data, iauZodiacLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+        }
+        iauZodiacLinesPosAttrRef.current.needsUpdate = true;
       }
-      iauZodiacLinesPosAttrRef.current.needsUpdate = true;
     }
+
     if (iauSelectedLinesPosAttrRef.current && iauSelectedLineIndexPairs?.length) {
-      const posArr = iauSelectedLinesPosAttrRef.current.array;
-      for (let i = 0; i < iauSelectedLineIndexPairs.length; i++) {
-        fillStarPosition(data, iauSelectedLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
-      }
-      iauSelectedLinesPosAttrRef.current.needsUpdate = true;
-      // Compute morphed centroid in world coords for camera follow + edge arrow.
-      // constellationTargetRef is a shared ref intentionally written by this child.
-      if (constellationTargetRef) {
+      const selectedIauKey = `${selectedIauConstellationId}|${iauLinesKey}|${Boolean(iauGlowPosAttrRef.current)}`;
+      if (lastSelectedIauKeyRef.current !== selectedIauKey) {
+        lastSelectedIauKeyRef.current = selectedIauKey;
+        const posArr = iauSelectedLinesPosAttrRef.current.array;
         const n = iauSelectedLineIndexPairs.length;
         let lx = 0, ly = 0, lz = 0;
         for (let i = 0; i < n; i++) {
-          lx += posArr[i * 3]; ly += posArr[i * 3 + 1]; lz += posArr[i * 3 + 2];
+          fillStarPosition(data, iauSelectedLineIndexPairs[i], timeOffset, morphNow, posArr, i * 3);
+          lx += posArr[i * 3];
+          ly += posArr[i * 3 + 1];
+          lz += posArr[i * 3 + 2];
         }
-        lx /= n; ly /= n; lz /= n;
+        iauSelectedLinesPosAttrRef.current.needsUpdate = true;
+        selectedIauLocalCentroidRef.current = [lx / n, ly / n, lz / n];
+
+        if (iauGlowPosAttrRef.current && iauGlowIndicesRef.current?.length) {
+          const glowArr = iauGlowPosAttrRef.current.array;
+          const glowIdxs = iauGlowIndicesRef.current;
+          for (let i = 0; i < glowIdxs.length; i++) {
+            fillStarPosition(data, glowIdxs[i], timeOffset, morphNow, glowArr, i * 3);
+          }
+          iauGlowPosAttrRef.current.needsUpdate = true;
+        }
+      }
+      // Compute morphed centroid in world coords for camera follow + edge arrow.
+      // constellationTargetRef is a shared ref intentionally written by this child.
+      if (constellationTargetRef && selectedIauLocalCentroidRef.current) {
+        const [lx, ly, lz] = selectedIauLocalCentroidRef.current;
         const theta = rotRef.current;
         const wx = (lx * Math.cos(theta) + lz * Math.sin(theta)) * 500;
         const wy = ly * 500;
@@ -763,16 +1015,107 @@ export function StarField({
         // eslint-disable-next-line react-hooks/immutability
         constellationTargetRef.current = [wx, wy, wz];
       }
-    } else if (constellationTargetRef) {
-      constellationTargetRef.current = null;
-    }
-    if (iauGlowPosAttrRef.current && iauGlowIndicesRef.current?.length) {
-      const posArr = iauGlowPosAttrRef.current.array;
-      const glowIdxs = iauGlowIndicesRef.current;
-      for (let i = 0; i < glowIdxs.length; i++) {
-        fillStarPosition(data, glowIdxs[i], timeOffset, morphNow, posArr, i * 3);
+    } else {
+      lastSelectedIauKeyRef.current = '';
+      selectedIauLocalCentroidRef.current = null;
+      if (constellationTargetRef) {
+        if (anchorStarIndex != null) {
+          const anchorPos = computeStarPosition(
+            data,
+            anchorStarIndex,
+            timeOffset,
+            morphNow,
+            hrMorphRef.current,
+            hrPositions
+          );
+          if (anchorPos) {
+            const [lx, ly, lz] = anchorPos;
+            const theta = rotRef.current;
+            const wx = (lx * Math.cos(theta) + lz * Math.sin(theta)) * 500;
+            const wy = ly * 500;
+            const wz = (-lx * Math.sin(theta) + lz * Math.cos(theta)) * 500;
+            constellationTargetRef.current = [wx, wy, wz];
+          } else {
+            constellationTargetRef.current = null;
+          }
+        } else {
+          constellationTargetRef.current = null;
+        }
       }
-      iauGlowPosAttrRef.current.needsUpdate = true;
+    }
+
+    // Anchor star beacon ring (when warped to a star in 3D space)
+    if (anchorBeaconRef.current) {
+      if (anchorStarIndex == null) {
+        anchorBeaconRef.current.visible = false;
+      } else {
+        const anchorPos = computeStarPosition(
+          data,
+          anchorStarIndex,
+          timeOffset,
+          morphNow,
+          hrMorphRef.current,
+          hrPositions
+        );
+        if (!anchorPos) {
+          anchorBeaconRef.current.visible = false;
+        } else {
+          anchorBeaconRef.current.visible = true;
+          anchorBeaconRef.current.position.set(anchorPos[0], anchorPos[1], anchorPos[2]);
+          anchorBeaconRef.current.lookAt(camera.position);
+          const pulse = 1 + 0.16 * Math.sin(state.clock.elapsedTime * 3.2);
+          anchorBeaconRef.current.scale.setScalar(pulse);
+        }
+      }
+    }
+
+    // Exoplanet host rings & labels
+    if (showExoplanets && exoplanetHosts.length > 0) {
+      cameraRightRef.current.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+      cameraUpRef.current.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+      const t = state.clock.elapsedTime;
+      for (let i = 0; i < exoplanetHosts.length; i++) {
+        const item = exoplanetHosts[i];
+        const ring = exoplanetRingRefs.current[i];
+        const label = exoplanetLabelRefs.current[i];
+        if (!isVisibleByFilters(item.idx, morphNow)) {
+          if (ring) ring.visible = false;
+          if (label) label.visible = false;
+          continue;
+        }
+        const pos = computeStarPosition(
+          data,
+          item.idx,
+          timeOffset,
+          morphNow,
+          hrMorphRef.current,
+          hrPositions
+        );
+        if (!pos) {
+          if (ring) ring.visible = false;
+          if (label) label.visible = false;
+          continue;
+        }
+        if (ring) {
+          ring.visible = true;
+          ring.position.set(pos[0], pos[1], pos[2]);
+          ring.lookAt(camera.position);
+          ring.scale.setScalar(1 + 0.12 * Math.sin(t * 2.4 + i * 0.7));
+        }
+        if (label) {
+          const mag = Math.hypot(pos[0], pos[1], pos[2]) || 1;
+          label.visible = true;
+          label.position.set(
+            pos[0] + cameraRightRef.current.x * 0.024 + (pos[0] / mag) * 0.015,
+            pos[1] + cameraRightRef.current.y * 0.024 + (pos[1] / mag) * 0.015,
+            pos[2] + cameraRightRef.current.z * 0.024 + (pos[2] / mag) * 0.015
+          );
+          labelWorldPosRef.current.copy(label.position);
+          groupRef.current.localToWorld(labelWorldPosRef.current);
+          const distToCam = labelWorldPosRef.current.distanceTo(camera.position);
+          applyLabelCameraPresentation(label, distToCam, camera.position);
+        }
+      }
     }
 
     // IAU constellation star name labels — follow stars with morph, billboard to camera
@@ -784,7 +1127,14 @@ export function StarField({
         if (!label) continue;
         const starIndex = iauSelectedUniqueIndexes[i];
         if (starIndex == null) { label.visible = false; continue; }
-        const pos = computeStarPosition(data, starIndex, timeOffset, morphRef.current);
+        const pos = computeStarPosition(
+          data,
+          starIndex,
+          timeOffset,
+          morphRef.current,
+          hrMorphRef.current,
+          hrPositions
+        );
         if (!pos) { label.visible = false; continue; }
         const mag = Math.hypot(pos[0], pos[1], pos[2]) || 1;
         label.visible = true;
@@ -834,11 +1184,25 @@ export function StarField({
         const nx = behind ? -v.x : v.x;
         const ny = behind ? -v.y : v.y;
         const onscreen = !behind && Math.abs(nx) < 0.82 && Math.abs(ny) < 0.82;
-        onConstellationOffscreenRef.current(onscreen ? null : { ndcX: nx, ndcY: ny, worldX: wx, worldY: wy, worldZ: wz });
-      } else {
+        if (onscreen) {
+          if (lastOffscreenStateRef.current !== null) {
+            lastOffscreenStateRef.current = null;
+            onConstellationOffscreenRef.current(null);
+          }
+        } else {
+          const prev = lastOffscreenStateRef.current;
+          if (!prev || Math.hypot(nx - prev.ndcX, ny - prev.ndcY) > 0.015) {
+            const nextInfo = { ndcX: nx, ndcY: ny, worldX: wx, worldY: wy, worldZ: wz };
+            lastOffscreenStateRef.current = nextInfo;
+            onConstellationOffscreenRef.current(nextInfo);
+          }
+        }
+      } else if (lastOffscreenStateRef.current !== null) {
+        lastOffscreenStateRef.current = null;
         onConstellationOffscreenRef.current(null);
       }
-    } else if (onConstellationOffscreenRef.current) {
+    } else if (onConstellationOffscreenRef.current && lastOffscreenStateRef.current !== null) {
+      lastOffscreenStateRef.current = null;
       onConstellationOffscreenRef.current(null);
     }
 
@@ -882,7 +1246,14 @@ export function StarField({
       if (hoveredStarIndex == null || !isVisibleByFilters(hoveredStarIndex, morphRef.current)) {
         hoverRingRef.current.visible = false;
       } else {
-        const hoverPosition = computeStarPosition(data, hoveredStarIndex, timeOffset, morphRef.current);
+        const hoverPosition = computeStarPosition(
+          data,
+          hoveredStarIndex,
+          timeOffset,
+          morphRef.current,
+          hrMorphRef.current,
+          hrPositions
+        );
         if (!hoverPosition) {
           hoverRingRef.current.visible = false;
         } else {
@@ -933,21 +1304,37 @@ export function StarField({
         data,
         selectedStarIndex,
         timeOffset,
-        morphRef.current
+        morphRef.current,
+        hrMorphRef.current,
+        hrPositions
       );
       if (!selectedPosition) return;
+
+      const originPos = (anchorStarIndex != null && anchorStarIndex !== selectedStarIndex)
+        ? (computeStarPosition(
+          data,
+          anchorStarIndex,
+          timeOffset,
+          morphRef.current,
+          hrMorphRef.current,
+          hrPositions
+        ) || [0, 0, 0])
+        : [0, 0, 0];
 
       const target = selectionTargetRef.current;
       selectionProgressRef.current += (target - selectionProgressRef.current) * 0.12;
       const p = selectionProgressRef.current;
+      const dx = selectedPosition[0] - originPos[0];
+      const dy = selectedPosition[1] - originPos[1];
+      const dz = selectedPosition[2] - originPos[2];
       if (connectorPositionAttrRef.current?.array) {
         const connector = connectorPositionAttrRef.current.array;
-        connector[0] = 0;
-        connector[1] = 0;
-        connector[2] = 0;
-        connector[3] = selectedPosition[0] * p;
-        connector[4] = selectedPosition[1] * p;
-        connector[5] = selectedPosition[2] * p;
+        connector[0] = originPos[0];
+        connector[1] = originPos[1];
+        connector[2] = originPos[2];
+        connector[3] = originPos[0] + dx * p;
+        connector[4] = originPos[1] + dy * p;
+        connector[5] = originPos[2] + dz * p;
         connectorPositionAttrRef.current.needsUpdate = true;
       }
       if (connectorLineRef.current) {
@@ -971,9 +1358,9 @@ export function StarField({
           const pulseScale = 0.012 + 0.006 * (0.5 + 0.5 * Math.sin(t * 6 + i));
           pulse.visible = true;
           pulse.position.set(
-            selectedPosition[0] * phase,
-            selectedPosition[1] * phase,
-            selectedPosition[2] * phase
+            originPos[0] + dx * phase,
+            originPos[1] + dy * phase,
+            originPos[2] + dz * phase
           );
           pulse.scale.setScalar(pulseScale);
           pulse.material.opacity = 0.22 + 0.58 * (1 - phase);
@@ -993,7 +1380,14 @@ export function StarField({
           if (label) label.visible = false;
           continue;
         }
-        const markerPosition = computeStarPosition(data, starIndex, timeOffset, morphRef.current);
+        const markerPosition = computeStarPosition(
+          data,
+          starIndex,
+          timeOffset,
+          morphRef.current,
+          hrMorphRef.current,
+          hrPositions
+        );
         if (!markerPosition) {
           marker.visible = false;
           if (label) label.visible = false;
@@ -1029,6 +1423,38 @@ export function StarField({
           applyLabelCameraPresentation(label, distanceToCamera, camera.position);
         }
       }
+
+      // Asterism name label at centroid
+      const nameLabel = constellationNameLabelRef.current;
+      if (nameLabel) {
+        let cx = 0, cy = 0, cz = 0, count = 0;
+        for (const si of activeConstellation.starIndexes) {
+          if (!isVisibleByFilters(si, morphRef.current)) continue;
+          const pos = computeStarPosition(
+            data,
+            si,
+            timeOffset,
+            morphRef.current,
+            hrMorphRef.current,
+            hrPositions
+          );
+          if (!pos) continue;
+          cx += pos[0]; cy += pos[1]; cz += pos[2]; count++;
+        }
+        if (count > 0) {
+          cx /= count; cy /= count; cz /= count;
+          const mag = Math.hypot(cx, cy, cz) || 1;
+          nameLabel.position.set(cx + (cx / mag) * 0.08, cy + (cy / mag) * 0.08, cz + (cz / mag) * 0.08);
+          labelWorldPosRef.current.copy(nameLabel.position);
+          groupRef.current.localToWorld(labelWorldPosRef.current);
+          const distToCamera = labelWorldPosRef.current.distanceTo(camera.position);
+          applyLabelCameraPresentation(nameLabel, distToCamera, camera.position);
+        } else {
+          nameLabel.visible = false;
+        }
+      }
+    } else if (constellationNameLabelRef.current) {
+      constellationNameLabelRef.current.visible = false;
     }
   });
 
@@ -1054,7 +1480,11 @@ export function StarField({
 
     const idx = getBestVisibleHit(e);
     if (idx == null) {
-      onHoverConstellationRef.current?.(null);
+      // Don't clear constellation hover — its own deadline/leave handler manages it
+      if (lastConstellationHoverIdRef.current != null && now >= constellationClearDeadlineRef.current) {
+        lastConstellationHoverIdRef.current = null;
+        onHoverConstellationRef.current?.(null);
+      }
       pendingHoverIdxRef.current = null;
       pendingHoverSinceRef.current = 0;
       if (lastHoverIdxRef.current != null) {
@@ -1097,12 +1527,17 @@ export function StarField({
     }
     const constellationId = derivedConstellationModel.starToConstellation[idx];
     if (!constellationId) {
-      onHoverConstellationRef.current?.(null);
+      // Only clear if deadline passed — don't interrupt active line hover
+      if (now >= constellationClearDeadlineRef.current) {
+        onHoverConstellationRef.current?.(null);
+      }
       return;
     }
     const constellation = constellationById.get(constellationId);
     if (!constellation) {
-      onHoverConstellationRef.current?.(null);
+      if (now >= constellationClearDeadlineRef.current) {
+        onHoverConstellationRef.current?.(null);
+      }
       return;
     }
     onHoverConstellationRef.current?.({
@@ -1148,38 +1583,43 @@ export function StarField({
   }, [data, getBestVisibleHit, suppressClickUntil]);
 
   const getConstellationFromLineHit = useCallback((e) => {
-    if (!derivedConstellationModel.pairToConstellation.length) {
-      return null;
-    }
-    
-    // Use raycaster to find any lineSegments hit
-    const hit = e.intersections?.find((entry) => entry.object?.type === 'LineSegments');
-    if (!hit || hit.index == null) {
-      return null;
-    }
-    
-    // Map the hit index from compacted geometry to original pair index
+    if (!derivedConstellationModel.pairToConstellation.length) return null;
+    // Take the closest LineSegments hit. Intersections are sorted nearest-first,
+    // so front-face lines are naturally preferred when both faces are present.
+    const hit = e.intersections?.find(h => h.object?.type === 'LineSegments');
+    if (!hit || hit.index == null) return null;
+
+    // three.js LineSegments reports hit.index as the first vertex index of the hit
+    // segment (0,2,4,…). compactMap is indexed by segment (0,1,2,…).
     const compactMap = constellationCompactMapRef.current;
-    const originalPairIndex = compactMap[hit.index];
-    
-    if (originalPairIndex == null) {
-      return null;
-    }
-    
+    const originalPairIndex = compactMap[hit.index / 2];
+    if (originalPairIndex == null) return null;
+
     const constellationId = derivedConstellationModel.pairToConstellation[originalPairIndex];
     if (!constellationId) return null;
-    
+
     const constellation = constellationById.get(constellationId);
     return constellation || null;
   }, [constellationById, derivedConstellationModel]);
 
   const handleConstellationPointerMove = useCallback((e) => {
     if (!showConstellations || !onHoverConstellationRef.current) return;
+    const now = performance.now();
+    if (now - lastConstellationHoverUpdateRef.current < 40) return;
+    lastConstellationHoverUpdateRef.current = now;
+
     const constellation = getConstellationFromLineHit(e);
     if (!constellation) {
-      onHoverConstellationRef.current(null);
+      // Magnet: hold current hover until deadline, then clear
+      if (lastConstellationHoverIdRef.current != null && now >= constellationClearDeadlineRef.current) {
+        lastConstellationHoverIdRef.current = null;
+        onHoverConstellationRef.current(null);
+      }
       return;
     }
+    constellationClearDeadlineRef.current = now + 180;
+    if (lastConstellationHoverIdRef.current === constellation.id) return;
+    lastConstellationHoverIdRef.current = constellation.id;
     onHoverConstellationRef.current({
       id: constellation.id,
       label: constellation.label,
@@ -1189,7 +1629,13 @@ export function StarField({
   }, [getConstellationFromLineHit, showConstellations]);
 
   const handleConstellationPointerLeave = useCallback(() => {
-    onHoverConstellationRef.current?.(null);
+    // Don't hard-clear — extend deadline. Never shorten an existing one.
+    if (lastConstellationHoverIdRef.current != null) {
+      constellationClearDeadlineRef.current = Math.max(
+        constellationClearDeadlineRef.current,
+        performance.now() + 180
+      );
+    }
   }, []);
 
   const handleConstellationClick = useCallback((e) => {
@@ -1211,7 +1657,6 @@ export function StarField({
       lastHoverIdxRef.current = null;
       onHoverRef.current?.(null);
     }
-    onHoverConstellationRef.current?.(null);
     pendingHoverIdxRef.current = null;
     pendingHoverSinceRef.current = 0;
     hoverClearDeadlineRef.current = 0;
@@ -1221,6 +1666,27 @@ export function StarField({
 
   return (
     <group ref={groupRef} scale={500}>
+      {/* Catch-all BackSide sphere so pointer move/click always fires in 3D Space & H–R Diagram modes */}
+      <mesh
+        onPointerDown={(e) => {
+          pointerDownClientRef.current = {
+            x: e.nativeEvent?.clientX ?? 0,
+            y: e.nativeEvent?.clientY ?? 0,
+          };
+        }}
+        onPointerMove={hoverEnabled ? handlePointerMove : undefined}
+        onPointerLeave={handlePointerLeave}
+        onClick={handlePointClick}
+      >
+        <sphereGeometry args={[15.5, 16, 12]} />
+        <meshBasicMaterial
+          transparent
+          opacity={0}
+          depthWrite={false}
+          side={THREE.BackSide}
+        />
+      </mesh>
+
       <points
         ref={pointsRef}
         geometry={geometry}
@@ -1238,28 +1704,7 @@ export function StarField({
           ref={materialRef}
           vertexShader={vertexShader}
           fragmentShader={fragmentShader}
-          uniforms={{
-            uTime: { value: timeOffset },
-            uAnimTime: { value: 0 },
-            uMaxDistPc: { value: maxDistPc },
-            uPointScale: { value: pointScale },
-            uVisibleFromEarthOnly: { value: visibleFromEarthOnly ? 1 : 0 },
-            uObserverSkyOnly: { value: observerSkyOnly ? 1 : 0 },
-            uObserverDir: {
-              value: new THREE.Vector3(
-                ...(Array.isArray(observerDirection)
-                  ? observerDirection
-                  : [observerDirection?.x ?? 0, observerDirection?.y ?? 0, observerDirection?.z ?? 1])
-              ),
-            },
-            uMorph: { value: viewMorph },
-            uShimmerIntensity: { value: shimmerIntensity },
-            uStarIntensity: { value: starIntensity },
-            uTempFilterEnabled: { value: temperatureFilterEnabled ? 1 : 0 },
-            uTempMinK: { value: temperatureMinK },
-            uTempMaxK: { value: temperatureMaxK },
-            uCatalogMaxDistPc: { value: data.maxDistPc },
-          }}
+          uniforms={shaderUniforms}
           blending={THREE.AdditiveBlending}
           transparent
           depthWrite={false}
@@ -1279,10 +1724,11 @@ export function StarField({
 
       {constellationPairs.length > 0 && (
         <lineSegments
+          ref={constellationLineSegmentsRef}
           renderOrder={2}
           onClick={handleConstellationClick}
-          onPointerMove={showConstellations ? handleConstellationPointerMove : undefined}
-          onPointerLeave={showConstellations ? handleConstellationPointerLeave : undefined}
+          onPointerMove={handleConstellationPointerMove}
+          onPointerLeave={handleConstellationPointerLeave}
         >
           <bufferGeometry>
             <bufferAttribute
@@ -1323,11 +1769,152 @@ export function StarField({
         <meshBasicMaterial color="#d9ecff" transparent opacity={0.9} />
       </mesh>
 
-      {/* IAU official constellation lines (all 88, dim background layer) */}
+      {/* Anchor star beacon ring when warped to a star */}
+      <mesh ref={anchorBeaconRef} position={[0, 0, 0]} renderOrder={6} visible={false}>
+        <torusGeometry args={[0.028, 0.0024, 10, 48]} />
+        <meshBasicMaterial
+          color="#5eead4"
+          transparent
+          opacity={0.92}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+
+      {/* Exoplanet host star orbital rings & labels */}
+      {showExoplanets && exoplanetHosts.map((item, i) => (
+        <group key={`exo-host-${item.hip}`}>
+          <mesh
+            ref={(el) => { exoplanetRingRefs.current[i] = el; }}
+            position={[0, 0, 0]}
+            renderOrder={6}
+            visible={false}
+          >
+            <ringGeometry args={[0.018, 0.023, 36]} />
+            <meshBasicMaterial
+              color={item.host.planets.some((p) => p.hz) ? '#34d399' : '#38bdf8'}
+              transparent
+              opacity={0.86}
+              side={THREE.DoubleSide}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+            />
+          </mesh>
+          <Text
+            ref={(el) => { exoplanetLabelRefs.current[i] = el; }}
+            position={[0, 0, 0]}
+            fontSize={0.025}
+            color={item.host.planets.some((p) => p.hz) ? '#a7f3d0' : '#bae6fd'}
+            outlineColor="#06101e"
+            outlineWidth={0.003}
+            anchorX="left"
+            anchorY="middle"
+            renderOrder={7}
+            visible={false}
+          >
+            {`${item.host.systemName} (${item.host.planetCount}🪐)`}
+          </Text>
+        </group>
+      ))}
+
+      {/* H–R Diagram 3D Astrophysical Labels & Axes */}
+      {hrDiagramMode && (
+        <group renderOrder={8}>
+          <Text
+            position={[0, 1.06, 0.04]}
+            fontSize={0.044}
+            color="#f8fafc"
+            outlineColor="#050b16"
+            outlineWidth={0.004}
+            anchorX="center"
+            anchorY="middle"
+          >
+            Hertzsprung–Russell (H–R) Diagram
+          </Text>
+          <Text
+            position={[0, -1.06, 0.04]}
+            fontSize={0.028}
+            color="#94a3b8"
+            outlineColor="#050b16"
+            outlineWidth={0.003}
+            anchorX="center"
+            anchorY="middle"
+          >
+            {'← Hotter · O / B / A (Blue)          Color Index (B−V) / Temperature          K / M (Red) · Cooler →'}
+          </Text>
+          <Text
+            position={[-1.34, 0.86, 0.04]}
+            fontSize={0.026}
+            color="#fde68a"
+            outlineColor="#050b16"
+            outlineWidth={0.003}
+            anchorX="left"
+            anchorY="middle"
+          >
+            {'↑ High Luminosity (M_V = −10)'}
+          </Text>
+          <Text
+            position={[-1.34, -0.86, 0.04]}
+            fontSize={0.026}
+            color="#94a3b8"
+            outlineColor="#050b16"
+            outlineWidth={0.003}
+            anchorX="left"
+            anchorY="middle"
+          >
+            {'↓ Low Luminosity (M_V = +16)'}
+          </Text>
+          <Text
+            position={[-0.12, -0.06, 0.08]}
+            fontSize={0.038}
+            color="#e2e8f0"
+            outlineColor="#050b16"
+            outlineWidth={0.004}
+            anchorX="center"
+            anchorY="middle"
+          >
+            Main Sequence
+          </Text>
+          <Text
+            position={[0.12, 0.80, 0.08]}
+            fontSize={0.036}
+            color="#fde047"
+            outlineColor="#050b16"
+            outlineWidth={0.004}
+            anchorX="center"
+            anchorY="middle"
+          >
+            Supergiants
+          </Text>
+          <Text
+            position={[0.64, 0.34, 0.08]}
+            fontSize={0.036}
+            color="#fb923c"
+            outlineColor="#050b16"
+            outlineWidth={0.004}
+            anchorX="center"
+            anchorY="middle"
+          >
+            Red Giants
+          </Text>
+          <Text
+            position={[-0.64, -0.66, 0.08]}
+            fontSize={0.032}
+            color="#93c5fd"
+            outlineColor="#050b16"
+            outlineWidth={0.0035}
+            anchorX="center"
+            anchorY="middle"
+          >
+            White Dwarfs
+          </Text>
+        </group>
+      )}
+
+      {/* IAU / Cultural constellation lines (background layer) */}
       <lineSegments ref={iauAllLinesRef} renderOrder={1} frustumCulled={false}>
         <bufferGeometry />
         <lineBasicMaterial
-          color="#3355aa"
+          color={skyCultureAccentColor}
           transparent
           opacity={0}
           depthWrite={false}
@@ -1457,6 +2044,23 @@ export function StarField({
             </mesh>
           ))}
         </>
+      )}
+
+      {activeConstellation && (
+        <Text
+          ref={constellationNameLabelRef}
+          position={[0, 0, 0]}
+          fontSize={0.052}
+          color="#ffeaa0"
+          outlineColor="#07101e"
+          outlineWidth={0.005}
+          anchorX="center"
+          anchorY="middle"
+          renderOrder={7}
+          visible={false}
+        >
+          {activeConstellation.label}
+        </Text>
       )}
 
       {activeConstellation?.starIndexes.map((starIndex, markerIndex) => (

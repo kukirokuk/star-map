@@ -16,23 +16,51 @@ import { CameraController } from './CameraController';
 import { StarTooltip } from './StarTooltip';
 import ControlPanel from './ControlPanel';
 import { BurningSun } from './BurningSun';
+import { MilkyWayBackdrop } from './MilkyWayBackdrop';
+import { DeepSkyNebulae } from './DeepSkyNebulae';
+import { DEEP_SKY_NEBULAE, computeNebulaLocalPosition } from './deepSkyCatalog';
+import { WarpStreaks, MeteorShowerLayer } from './CelestialParticles';
 import { ConstellationTooltip, IauConstellationTooltip, WikiPreview } from './Tooltips';
 import { getStarColorRGB, rgbToCss } from './starColor';
 import { buildConstellationModel } from './constellations';
 import { IAU_CONSTELLATIONS, ZODIAC_CONSTELLATIONS } from './iauConstellations';
 import { IAU_LINES_BY_ID } from './iauConstellationLines';
-import { PRIORITY_STAR_NAMES } from './constants';
+import { PRIORITY_STAR_NAMES, THEME_PRESETS } from './constants';
+import { EXOPLANET_HIP_SET, getExoplanetHostByHip } from './exoplanets';
+import {
+  SKY_CULTURES,
+  getSkyCultureById,
+  buildHipToIndexMap,
+  buildCultureLines,
+} from './skyCultures';
 import {
   getObserverDirection,
   isAboveObserverSky,
+  isCoordinatesAboveObserverSky,
   toWikiTarget,
   encodePresetPayload,
   decodePresetPayload,
+  sanitizeAppearance,
   buildIauStarIndexMap,
   buildEndpointIndices,
+  capturePostcardPng,
 } from './utils';
 
 const SceneBloom = lazy(() => import('./SceneBloom'));
+
+function isSafeWikiUrl(url, allowWikimedia = false) {
+  if (typeof url !== 'string' || !url) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) return true;
+    if (allowWikimedia && (host === 'wikimedia.org' || host.endsWith('.wikimedia.org'))) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 function ConstellationEdgeArrow({ ndcX, ndcY, label, onClick }) {
   // Clamp direction to screen edge rectangle, then position indicator there.
@@ -102,48 +130,10 @@ function getWebGLSupport() {
   }
 }
 
-
-const THEME_PRESETS = {
-  classic: {
-    id: 'classic',
-    label: 'Classic night',
-    backgroundColor: '#000008',
-    shimmerIntensity: 1,
-    starIntensity: 1,
-    constellationOpacity: 1,
-    sunScale: 1,
-    sunOpacity: 1,
-  },
-  cinematic: {
-    id: 'cinematic',
-    label: 'Cinematic glow',
-    backgroundColor: '#040614',
-    shimmerIntensity: 0.9,
-    starIntensity: 1.2,
-    constellationOpacity: 1.25,
-    sunScale: 1.08,
-    sunOpacity: 1.05,
-  },
-  deep: {
-    id: 'deep',
-    label: 'Deep space',
-    backgroundColor: '#01030b',
-    shimmerIntensity: 1.1,
-    starIntensity: 1.35,
-    constellationOpacity: 0.9,
-    sunScale: 0.95,
-    sunOpacity: 0.92,
-  },
-};
-
-
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(1, value));
 }
-
-
-// ─── Loading Screen ───────────────────────────────────────────────────────────
 
 // ─── Loading Screen ───────────────────────────────────────────────────────────
 function LoadingScreen() {
@@ -178,6 +168,14 @@ function WebGLFallback({ reason }) {
 
 const StarScene = memo(function StarScene({
   viewMorph,
+  hrDiagramMode,
+  showExoplanets,
+  showNebulae,
+  onSelectNebula,
+  showMeteors,
+  activeMeteorShowerId,
+  warpTrigger,
+  anchorStarIndex,
   paused,
   handleCameraInteractionChange,
   handleCameraPoseChange,
@@ -208,6 +206,11 @@ const StarScene = memo(function StarScene({
   constellationOpacity,
   sunScale,
   sunOpacity,
+  milkyWayOpacity,
+  isNightVision,
+  colorGradingEnabled,
+  toneMappingMode,
+  themePreset,
   temperatureFilterEnabled,
   temperatureMinK,
   temperatureMaxK,
@@ -219,14 +222,14 @@ const StarScene = memo(function StarScene({
   iauZodiacLineIndexPairs,
   selectedIauConstellationId,
   highlightAllZodiac,
-  onRequestCameraPose,
+  skyCultureAccentColor,
   onConstellationOffscreen,
   constellationTargetRef,
 }) {
   return (
     <Canvas
       camera={{ position: [0, 0, 760], fov: 58, near: 0.1, far: 40000 }}
-      gl={{ antialias: false, alpha: false, powerPreference: 'default' }}
+      gl={{ antialias: false, alpha: false, powerPreference: 'default', preserveDrawingBuffer: true }}
       raycaster={{ params: { Points: { threshold: 0.045 }, Line: { threshold: 0.022 } } }}
       style={{ background: backgroundColor, touchAction: 'none' }}
       onPointerMissed={handleBackgroundPress}
@@ -238,11 +241,43 @@ const StarScene = memo(function StarScene({
         requestedPose={requestedCameraPose}
         constellationTargetRef={constellationTargetRef}
       />
+      <MilkyWayBackdrop
+        opacity={milkyWayOpacity}
+        viewMorph={viewMorph}
+        hrDiagramMode={hrDiagramMode}
+        isNightVision={isNightVision}
+        paused={paused}
+      />
+      <DeepSkyNebulae
+        showNebulae={showNebulae}
+        viewMorph={viewMorph}
+        hrDiagramMode={hrDiagramMode}
+        maxDistPc={clampedMaxDistPc}
+        catalogMaxDistPc={data?.maxDistPc ?? 1e5}
+        observerSkyOnly={observerSkyOnly}
+        observerDirection={observerDirection}
+        isNightVision={isNightVision}
+        paused={paused}
+        onSelectNebula={onSelectNebula}
+      />
       <BurningSun
         paused={paused}
         sunScale={sunScale}
-        sunOpacity={sunOpacity}
+        sunOpacity={hrDiagramMode ? 0 : sunOpacity}
         starIntensity={starIntensity}
+      />
+      <MeteorShowerLayer
+        showMeteors={showMeteors}
+        activeShowerId={activeMeteorShowerId}
+        viewMorph={viewMorph}
+        hrDiagramMode={hrDiagramMode}
+        isNightVision={isNightVision}
+        paused={paused}
+      />
+      <WarpStreaks
+        warpTrigger={warpTrigger}
+        timeOffset={timeOffset}
+        isNightVision={isNightVision}
       />
 
       {data && (
@@ -250,6 +285,9 @@ const StarScene = memo(function StarScene({
           data={data}
           colorMode={colorMode}
           viewMorph={viewMorph}
+          hrDiagramMode={hrDiagramMode}
+          showExoplanets={showExoplanets}
+          anchorStarIndex={anchorStarIndex}
           timeOffset={timeOffset}
           maxDistPc={clampedMaxDistPc}
           visibleFromEarthOnly={visibleFromEarthOnly}
@@ -282,20 +320,22 @@ const StarScene = memo(function StarScene({
           iauZodiacLineIndexPairs={iauZodiacLineIndexPairs}
           selectedIauConstellationId={selectedIauConstellationId}
           highlightAllZodiac={highlightAllZodiac}
-          onRequestCameraPose={onRequestCameraPose}
+          skyCultureAccentColor={skyCultureAccentColor}
           onConstellationOffscreen={onConstellationOffscreen}
           constellationTargetRef={constellationTargetRef}
         />
       )}
 
       <Suspense fallback={null}>
-        <SceneBloom />
+        <SceneBloom
+          themePreset={themePreset}
+          colorGradingEnabled={colorGradingEnabled}
+          toneMappingMode={toneMappingMode}
+        />
       </Suspense>
     </Canvas>
   );
 });
-
-// Build endpoint-to-star-index lookup for dynamic IAU line morphing
 
 // ─── App ──────────────────────────────────────────────────────────────────────
 export default function App() {
@@ -306,6 +346,7 @@ export default function App() {
     return raw ? decodePresetPayload(raw) : null;
   }, []);
   const presetSettings = presetPayloadFromUrl?.settings ?? {};
+  const presetTarget = presetPayloadFromUrl?.target ?? null;
 
   const [colorMode, setColorMode] = useState(
     presetSettings.colorMode === 'spectral' ? 'spectral' : 'distance'
@@ -313,6 +354,37 @@ export default function App() {
   const [viewMorph, setViewMorph] = useState(
     Number.isFinite(presetSettings.viewMorph) ? clamp01(presetSettings.viewMorph) : 0
   );
+  const [hrDiagramMode, setHrDiagramMode] = useState(
+    Boolean(presetSettings.hrDiagramMode)
+  );
+  const [showExoplanets, setShowExoplanets] = useState(
+    Boolean(presetSettings.showExoplanets)
+  );
+  const [showNebulae, setShowNebulae] = useState(
+    presetSettings.showNebulae !== false
+  );
+  const [showMeteors, setShowMeteors] = useState(
+    Boolean(presetSettings.showMeteors)
+  );
+  const [activeMeteorShowerId, setActiveMeteorShowerId] = useState(
+    typeof presetSettings.activeMeteorShowerId === 'string'
+      ? presetSettings.activeMeteorShowerId
+      : 'perseids'
+  );
+  const [warpTrigger, setWarpTrigger] = useState(0);
+  const [colorGradingEnabled, setColorGradingEnabled] = useState(
+    presetSettings.colorGradingEnabled !== false
+  );
+  const [toneMappingMode, setToneMappingMode] = useState(
+    typeof presetSettings.toneMappingMode === 'string'
+      ? presetSettings.toneMappingMode
+      : 'auto'
+  );
+  const [anchorStar, setAnchorStar] = useState(null);
+  const [gyroEnabled, setGyroEnabled] = useState(false);
+  const [gyroDirection, setGyroDirection] = useState(null);
+  const [toastMessage, setToastMessage] = useState(null);
+  const toastTimerRef = useRef(null);
   const [visibleFromEarthOnly, setVisibleFromEarthOnly] = useState(
     Boolean(presetSettings.visibleFromEarthOnly)
   );
@@ -330,7 +402,11 @@ export default function App() {
   );
   const [hoveredStar, setHoveredStar] = useState(null);
   const [selectedStar, setSelectedStar] = useState(null);
-  const [selectedConstellationId, setSelectedConstellationId] = useState(null);
+  const [selectedConstellationId, setSelectedConstellationId] = useState(
+    presetTarget?.kind === 'constellation' && typeof presetTarget.id === 'string'
+      ? presetTarget.id
+      : null
+  );
   const [hoveredConstellationId, setHoveredConstellationId] = useState(null);
   const [selectedIauConstellationId, setSelectedIauConstellationId] = useState(
     typeof presetSettings.selectedIauConstellationId === 'string'
@@ -345,6 +421,11 @@ export default function App() {
   const [iauFamily, setIauFamily] = useState('all');
   const [iauOnlyZodiac, setIauOnlyZodiac] = useState(false);
   const [highlightAllZodiac, setHighlightAllZodiac] = useState(false);
+  const [skyCulture, setSkyCulture] = useState(
+    typeof presetSettings.skyCulture === 'string' && SKY_CULTURES.some((c) => c.id === presetSettings.skyCulture)
+      ? presetSettings.skyCulture
+      : 'iau'
+  );
   const [distanceSliderReversed, setDistanceSliderReversed] = useState(
     Boolean(presetSettings.distanceSliderReversed)
   );
@@ -359,7 +440,7 @@ export default function App() {
   );
   const [clickSuppressionUntil, setClickSuppressionUntil] = useState(0);
   const [wikiPreview, setWikiPreview] = useState(null);
-  const [cameraPose, setCameraPose] = useState({
+  const cameraPoseRef = useRef({
     position: Array.isArray(presetPayloadFromUrl?.camera?.position)
       ? [...presetPayloadFromUrl.camera.position]
       : [0, 0, 760],
@@ -383,32 +464,32 @@ export default function App() {
   });
   const [paused, setPaused] = useState(false);
   const [isCameraInteracting, setIsCameraInteracting] = useState(false);
+  const shouldPersistAppearanceRef = useRef(!presetSettings.appearance);
   const [appearance, setAppearance] = useState(() => {
+    let base = { ...THEME_PRESETS.classic, themePreset: 'classic' };
     try {
       const saved = window.localStorage.getItem('star-map-appearance-v1');
-      if (!saved) {
-        return {
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        base = {
           ...THEME_PRESETS.classic,
-          ...(presetSettings.appearance || {}),
-          themePreset: presetSettings.appearance ? 'shared' : 'classic',
+          ...sanitizeAppearance(parsed, THEME_PRESETS.classic),
+          themePreset: parsed?.themePreset && THEME_PRESETS[parsed.themePreset]
+            ? parsed.themePreset
+            : 'classic',
         };
       }
-      const parsed = JSON.parse(saved);
-      return {
-        ...THEME_PRESETS.classic,
-        ...parsed,
-        ...(presetSettings.appearance || {}),
-        themePreset: parsed.themePreset && THEME_PRESETS[parsed.themePreset]
-          ? parsed.themePreset
-          : (presetSettings.appearance ? 'shared' : 'classic'),
-      };
     } catch {
+      // Ignore malformed localStorage
+    }
+    if (presetSettings.appearance && typeof presetSettings.appearance === 'object') {
       return {
-        ...THEME_PRESETS.classic,
-        ...(presetSettings.appearance || {}),
-        themePreset: presetSettings.appearance ? 'shared' : 'classic',
+        ...base,
+        ...sanitizeAppearance(presetSettings.appearance, base),
+        themePreset: 'shared',
       };
     }
+    return base;
   });
   const [favorites, setFavorites] = useState(() => {
     try {
@@ -438,6 +519,7 @@ export default function App() {
     return { checked: true, ...initial };
   });
   const constellationTargetRef = useRef(null);
+  const [presetStarDismissed, setPresetStarDismissed] = useState(false);
 
   useEffect(() => {
     function handleError(event) {
@@ -501,6 +583,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!shouldPersistAppearanceRef.current) return;
     window.localStorage.setItem('star-map-appearance-v1', JSON.stringify(appearance));
   }, [appearance]);
 
@@ -523,7 +606,6 @@ export default function App() {
 
   const dataMaxDistPc = data?.maxDistPc ?? 1e5;
   const clampedMaxDistPc = Math.max(1, Math.min(maxDistPc, dataMaxDistPc));
-  const selectedStarIndex = selectedStar?.idx ?? null;
   const constellationModel = useMemo(() => buildConstellationModel(data), [data]);
   const constellationById = useMemo(
     () => new Map(constellationModel.constellations.map((entry) => [entry.id, entry])),
@@ -543,17 +625,81 @@ export default function App() {
   );
   const activeConstellationHover = showConstellations ? hoveredConstellation : null;
   const activeConstellationTooltip = selectedConstellation ?? activeConstellationHover;
-  const observerDirection = useMemo(
+  const computedObserverDirection = useMemo(
     () => getObserverDirection(observerLocation.lat, observerLocation.lon, new Date(observerTimestamp)),
     [observerLocation.lat, observerLocation.lon, observerTimestamp]
   );
+  const observerDirection = gyroEnabled && gyroDirection ? gyroDirection : computedObserverDirection;
+
+  const showToast = useCallback((msg) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    if (!gyroEnabled) return undefined;
+    function handleOrientation(event) {
+      const alpha = ((event.alpha ?? 0) * Math.PI) / 180;
+      const beta = ((event.beta ?? 45) * Math.PI) / 180;
+      const gamma = ((event.gamma ?? 0) * Math.PI) / 180;
+      const vx = Math.cos(beta) * Math.cos(alpha) + Math.sin(gamma) * 0.25;
+      const vy = Math.cos(beta) * Math.sin(alpha);
+      const vz = Math.sin(beta);
+      const len = Math.hypot(vx, vy, vz) || 1;
+      setGyroDirection([vx / len, vy / len, vz / len]);
+    }
+    window.addEventListener('deviceorientation', handleOrientation, true);
+    return () => {
+      window.removeEventListener('deviceorientation', handleOrientation, true);
+    };
+  }, [gyroEnabled]);
+
+  const handleToggleGyro = useCallback(async () => {
+    if (gyroEnabled) {
+      setGyroEnabled(false);
+      setGyroDirection(null);
+      showToast('AR Gyro Compass disabled');
+      return;
+    }
+    try {
+      if (
+        typeof window !== 'undefined'
+        && typeof window.DeviceOrientationEvent !== 'undefined'
+        && typeof window.DeviceOrientationEvent.requestPermission === 'function'
+      ) {
+        const perm = await window.DeviceOrientationEvent.requestPermission();
+        if (perm !== 'granted') {
+          showToast('Gyroscope permission was not granted');
+          return;
+        }
+      }
+      setGyroEnabled(true);
+      setObserverSkyOnly(true);
+      showToast('🧭 AR Gyro Compass active — tilt device to steer horizon');
+    } catch {
+      showToast('Gyroscope unavailable on this device');
+    }
+  }, [gyroEnabled, showToast]);
+
+  const activeSkyCulture = useMemo(() => getSkyCultureById(skyCulture), [skyCulture]);
+  const activeCultureConstellations = useMemo(() => {
+    if (activeSkyCulture.id === 'iau') return IAU_CONSTELLATIONS;
+    return activeSkyCulture.constellations.map((entry) => ({
+      ...entry,
+      cultureLabel: activeSkyCulture.shortLabel,
+      region: activeSkyCulture.region,
+    }));
+  }, [activeSkyCulture]);
   const selectedIauConstellation = useMemo(
     () => (
       selectedIauConstellationId
-        ? IAU_CONSTELLATIONS.find((entry) => entry.id === selectedIauConstellationId) ?? null
+        ? activeCultureConstellations.find((entry) => entry.id === selectedIauConstellationId) ?? null
         : null
     ),
-    [selectedIauConstellationId]
+    [activeCultureConstellations, selectedIauConstellationId]
   );
 
   const temperatureRange = useMemo(() => {
@@ -608,6 +754,34 @@ export default function App() {
     return found;
   }, [data]);
 
+  const exoplanetStars = useMemo(() => {
+    if (!data) return [];
+    const found = [];
+    const seenHip = new Set();
+    for (let i = 0; i < data.count; i++) {
+      const hip = Math.round(data.hipIds[i]);
+      if (hip <= 0 || seenHip.has(hip) || !EXOPLANET_HIP_SET.has(hip)) continue;
+      const host = getExoplanetHostByHip(hip);
+      if (!host) continue;
+      seenHip.add(hip);
+      found.push({
+        idx: i,
+        hip,
+        name: data.namesMap[hip] || host.systemName,
+        dist: data.distPcs[i],
+        mag: data.mags[i],
+        ci: data.cis[i],
+        pmra: data.pmRas[i],
+        pmdec: data.pmDecs[i],
+        ra: data.raRads[i],
+        dec: data.decRads[i],
+        host,
+      });
+    }
+    found.sort((a, b) => a.dist - b.dist);
+    return found;
+  }, [data]);
+
   const notableStars = useMemo(() => {
     if (!namedStars.length) return [];
 
@@ -648,14 +822,18 @@ export default function App() {
     for (let i = 0; i < data.count; i++) {
       if (data.distPcs[i] > clampedMaxDistPc) continue;
       if (visibleFromEarthOnly && data.mags[i] > 6.0) continue;
-      if (observerSkyOnly) {
-        const star = {
-          ra: data.raRads[i],
-          dec: data.decRads[i],
-          pmra: data.pmRas[i],
-          pmdec: data.pmDecs[i],
-        };
-        if (!isAboveObserverSky(star, timeOffset, observerDirection)) continue;
+      if (
+        observerSkyOnly &&
+        !isCoordinatesAboveObserverSky(
+          data.raRads[i],
+          data.decRads[i],
+          data.pmRas[i],
+          data.pmDecs[i],
+          timeOffset,
+          observerDirection
+        )
+      ) {
+        continue;
       }
       total += 1;
     }
@@ -674,6 +852,18 @@ export default function App() {
         label: star.name,
         payload: star,
       }));
+    const exoMatches = exoplanetStars
+      .filter((star) => (
+        star.host.systemName.toLowerCase().includes(query)
+        || star.host.planets.some((p) => p.name.toLowerCase().includes(query))
+      ))
+      .slice(0, 3)
+      .map((star) => ({
+        type: 'star',
+        id: `exo-${star.idx}`,
+        label: `🪐 ${star.host.systemName}`,
+        payload: star,
+      }));
     const constellations = constellationModel.constellations
       .filter((entry) => entry.label.toLowerCase().includes(query))
       .slice(0, 4)
@@ -683,10 +873,11 @@ export default function App() {
         label: entry.label,
         payload: entry,
       }));
-    const iauConstellations = IAU_CONSTELLATIONS
+    const iauConstellations = activeCultureConstellations
       .filter((entry) => (
         entry.name.toLowerCase().includes(query)
         || entry.abbr.toLowerCase().includes(query)
+        || (entry.nativeName && entry.nativeName.toLowerCase().includes(query))
       ))
       .slice(0, 4)
       .map((entry) => ({
@@ -695,22 +886,49 @@ export default function App() {
         label: entry.name,
         payload: entry,
       }));
-    return [...stars, ...constellations, ...iauConstellations].slice(0, 8);
-  }, [constellationModel.constellations, namedStars, searchQuery]);
+    const nebulaMatches = DEEP_SKY_NEBULAE
+      .filter((n) => (
+        n.name.toLowerCase().includes(query)
+        || n.catalogId.toLowerCase().includes(query)
+        || n.kind.toLowerCase().includes(query)
+      ))
+      .slice(0, 3)
+      .map((n) => ({
+        type: 'nebula',
+        id: n.id,
+        label: `☁ ${n.catalogId} · ${n.name}`,
+        payload: n,
+      }));
+    return [...stars, ...exoMatches, ...nebulaMatches, ...constellations, ...iauConstellations].slice(0, 9);
+  }, [activeCultureConstellations, constellationModel.constellations, exoplanetStars, namedStars, searchQuery]);
 
   const iauResults = useMemo(() => {
     const query = iauQuery.trim().toLowerCase();
-    return IAU_CONSTELLATIONS.filter((entry) => {
+    return activeCultureConstellations.filter((entry) => {
       if (iauHemisphere !== 'all' && entry.hemisphere !== iauHemisphere) return false;
-      if (iauFamily !== 'all' && entry.family !== iauFamily) return false;
-      if (iauOnlyZodiac && !entry.zodiac) return false;
+      if (activeSkyCulture.id === 'iau' && iauFamily !== 'all' && entry.family !== iauFamily) return false;
+      if (activeSkyCulture.id === 'iau' && iauOnlyZodiac && !entry.zodiac) return false;
       if (!query) return true;
-      return entry.name.toLowerCase().includes(query) || entry.abbr.toLowerCase().includes(query);
+      return (
+        entry.name.toLowerCase().includes(query)
+        || entry.abbr.toLowerCase().includes(query)
+        || (entry.nativeName && entry.nativeName.toLowerCase().includes(query))
+      );
     });
-  }, [iauFamily, iauHemisphere, iauOnlyZodiac, iauQuery]);
+  }, [activeCultureConstellations, activeSkyCulture.id, iauFamily, iauHemisphere, iauOnlyZodiac, iauQuery]);
+
+  const hipToIndexMap = useMemo(() => buildHipToIndexMap(data), [data]);
+  const cultureLines = useMemo(
+    () => (
+      activeSkyCulture.id === 'iau'
+        ? null
+        : buildCultureLines(activeSkyCulture.id, hipToIndexMap, data, selectedIauConstellationId)
+    ),
+    [activeSkyCulture.id, data, hipToIndexMap, selectedIauConstellationId]
+  );
 
   // IAU constellation line buffers (static, computed once from module-level constant)
-  const iauAllLineBuffer = useMemo(() => {
+  const iauAllLineBufferBase = useMemo(() => {
     let total = 0;
     for (const key of Object.keys(IAU_LINES_BY_ID)) total += IAU_LINES_BY_ID[key].length;
     const buf = new Float32Array(total);
@@ -722,12 +940,15 @@ export default function App() {
     return buf;
   }, []);
 
-  const iauSelectedLineBuffer = useMemo(() => {
-    if (!selectedIauConstellationId) return null;
+  const iauSelectedLineBufferBase = useMemo(() => {
+    if (!selectedIauConstellationId || activeSkyCulture.id !== 'iau') return null;
     const segs = IAU_LINES_BY_ID[selectedIauConstellationId];
     if (!segs?.length) return null;
     return new Float32Array(segs);
-  }, [selectedIauConstellationId]);
+  }, [activeSkyCulture.id, selectedIauConstellationId]);
+
+  const iauAllLineBuffer = cultureLines?.allPositions ?? iauAllLineBufferBase;
+  const iauSelectedLineBuffer = cultureLines ? cultureLines.selectedPositions : iauSelectedLineBufferBase;
 
   // Zodiac-only line buffer: all 13 zodiac constellation lines in one array
   const iauZodiacLineBuffer = useMemo(() => {
@@ -748,7 +969,7 @@ export default function App() {
   // Star index maps for dynamic IAU line morphing (positions follow stars at all depths)
   const iauStarIndexMap = useMemo(() => buildIauStarIndexMap(data), [data]);
 
-  const iauAllLineIndexPairs = useMemo(() => {
+  const iauAllLineIndexPairsBase = useMemo(() => {
     if (!iauStarIndexMap) return null;
     const all = [];
     for (const segs of Object.values(IAU_LINES_BY_ID)) {
@@ -757,11 +978,14 @@ export default function App() {
     return buildEndpointIndices(all, iauStarIndexMap);
   }, [iauStarIndexMap]);
 
-  const iauSelectedLineIndexPairs = useMemo(() => {
-    if (!iauStarIndexMap || !selectedIauConstellationId) return null;
+  const iauSelectedLineIndexPairsBase = useMemo(() => {
+    if (!iauStarIndexMap || !selectedIauConstellationId || activeSkyCulture.id !== 'iau') return null;
     const segs = IAU_LINES_BY_ID[selectedIauConstellationId];
     return buildEndpointIndices(segs, iauStarIndexMap);
-  }, [iauStarIndexMap, selectedIauConstellationId]);
+  }, [activeSkyCulture.id, iauStarIndexMap, selectedIauConstellationId]);
+
+  const iauAllLineIndexPairs = cultureLines?.allIndexPairs ?? iauAllLineIndexPairsBase;
+  const iauSelectedLineIndexPairs = cultureLines ? cultureLines.selectedIndexPairs : iauSelectedLineIndexPairsBase;
 
   const iauZodiacLineIndexPairs = useMemo(() => {
     if (!iauStarIndexMap) return null;
@@ -823,6 +1047,26 @@ export default function App() {
     };
   }, [data]);
 
+  const presetSelectedStar = useMemo(() => {
+    if (!data || presetStarDismissed || presetTarget?.kind !== 'star') return null;
+    let targetIdx = -1;
+    if (Number.isFinite(presetTarget.hip) && presetTarget.hip > 0) {
+      const targetHip = Math.round(presetTarget.hip);
+      for (let i = 0; i < data.count; i++) {
+        if (Math.round(data.hipIds[i]) === targetHip) {
+          targetIdx = i;
+          break;
+        }
+      }
+    } else if (Number.isInteger(presetTarget.idx) && presetTarget.idx >= 0 && presetTarget.idx < data.count) {
+      targetIdx = presetTarget.idx;
+    }
+    return targetIdx >= 0 ? buildStarInfo(targetIdx) : null;
+  }, [data, presetStarDismissed, presetTarget, buildStarInfo]);
+
+  const effectiveSelectedStar = selectedStar ?? presetSelectedStar;
+  const selectedStarIndex = effectiveSelectedStar?.idx ?? null;
+
   const handleHover = useCallback((info) => {
     setHoveredStar((prev) => {
       if (!prev && !info) return prev;
@@ -843,21 +1087,22 @@ export default function App() {
 
   const handleCameraPoseChange = useCallback((pose) => {
     if (!pose || !Array.isArray(pose.position) || !Array.isArray(pose.target)) return;
-    setCameraPose({
+    cameraPoseRef.current = {
       position: [...pose.position],
       target: [...pose.target],
-    });
+    };
     if (requestedCameraPose) {
       setRequestedCameraPose(null);
     }
   }, [requestedCameraPose]);
 
   const handleSelectHighlightedStar = useCallback((star) => {
+    setPresetStarDismissed(true);
     setSelectedStar(star);
     setSelectedConstellationId(null);
     setHoveredConstellationId(null);
     setSelectedIauConstellationId(null);
-    setHoveredStar(star);
+    setHoveredStar(null);
     registerObservation({
       kind: 'star',
       id: String(star.idx),
@@ -865,7 +1110,35 @@ export default function App() {
     });
   }, [registerObservation]);
 
+  const handleFlyToStar = useCallback((star) => {
+    if (!star) return;
+    setHrDiagramMode(false);
+    if (viewMorph < 0.85) {
+      setViewMorph(1);
+    }
+    setSelectedIauConstellationId(null);
+    setAnchorStar(star);
+    setWarpTrigger((prev) => prev + 1);
+    showToast(`🚀 Warped to ${star.name} (${(star.dist * 3.26156).toFixed(1)} ly from Sun)`);
+    registerObservation({
+      kind: 'warp',
+      id: String(star.idx),
+      label: `Warp: ${star.name}`,
+    });
+  }, [registerObservation, showToast, viewMorph]);
+
+  const handleReturnToSun = useCallback(() => {
+    setAnchorStar(null);
+    setWarpTrigger((prev) => prev + 1);
+    setRequestedCameraPose({
+      position: [0, 0, 760],
+      target: [0, 0, 0],
+    });
+    showToast('☀ Returned to Solar System perspective');
+  }, [showToast]);
+
   const handleSelectConstellationFromScene = useCallback((constellation) => {
+    setPresetStarDismissed(true);
     setSelectedConstellationId(constellation.id);
     setHoveredConstellationId(null);
     setSelectedIauConstellationId(null);
@@ -879,6 +1152,7 @@ export default function App() {
   }, [registerObservation]);
 
   const handleHighlightConstellation = useCallback((constellationId) => {
+    setPresetStarDismissed(true);
     setSelectedConstellationId(constellationId);
     setHoveredConstellationId(null);
     setSelectedIauConstellationId(null);
@@ -895,15 +1169,17 @@ export default function App() {
   }, [constellationById, registerObservation]);
 
   const handleClearFocus = useCallback(() => {
+    setPresetStarDismissed(true);
     setSelectedStar(null);
+    setHoveredStar(null);
     setSelectedConstellationId(null);
     setHoveredConstellationId(null);
     setSelectedIauConstellationId(null);
+    setClickSuppressionUntil(performance.now() + 250);
   }, []);
 
   const handleHoverConstellationFromScene = useCallback((constellation) => {
     const nextId = constellation?.id ?? null;
-    console.debug('[asterism-hover]', nextId);
     setHoveredConstellationId((prev) => (prev === nextId ? prev : nextId));
     if (nextId) {
       setHoveredStar(null);
@@ -913,6 +1189,7 @@ export default function App() {
   const handleSelectThemePreset = useCallback((presetId) => {
     const preset = THEME_PRESETS[presetId];
     if (!preset) return;
+    shouldPersistAppearanceRef.current = true;
     setAppearance((prev) => ({
       ...prev,
       ...preset,
@@ -921,6 +1198,7 @@ export default function App() {
   }, []);
 
   const handleSetAppearanceValue = useCallback((key, value) => {
+    shouldPersistAppearanceRef.current = true;
     setAppearance((prev) => ({
       ...prev,
       [key]: value,
@@ -928,8 +1206,20 @@ export default function App() {
     }));
   }, []);
 
+  const handleSelectSkyCulture = useCallback((nextCultureId) => {
+    if (!SKY_CULTURES.some((c) => c.id === nextCultureId)) return;
+    setSkyCulture(nextCultureId);
+    setSelectedIauConstellationId(null);
+    setConstellationOffscreen(null);
+    setIauFamily('all');
+    setIauOnlyZodiac(false);
+    const chosen = getSkyCultureById(nextCultureId);
+    showToast(`🌍 Sky Culture: ${chosen.label}`);
+  }, [showToast]);
+
   const handleSelectIauConstellation = useCallback((constellation) => {
     if (!constellation) return;
+    setPresetStarDismissed(true);
     setSelectedIauConstellationId(constellation.id);
     setConstellationOffscreen(null);
     setSelectedStar(null);
@@ -937,19 +1227,40 @@ export default function App() {
     setHoveredConstellationId(null);
     registerObservation({
       kind: 'constellation',
-      id: `iau-${constellation.id}`,
-      label: `${constellation.name} (IAU)`,
+      id: `${activeSkyCulture.id}-${constellation.id}`,
+      label: `${constellation.name} (${activeSkyCulture.shortLabel})`,
     });
     // Camera pan is handled in StarField.jsx where rotRef (group Y rotation) is accessible
-  }, [registerObservation]);
+  }, [activeSkyCulture.id, activeSkyCulture.shortLabel, registerObservation]);
 
   const handleConstellationOffscreen = useCallback((info) => {
     setConstellationOffscreen(info);
   }, []);
 
+  const handleSelectNebula = useCallback((nebula) => {
+    if (!nebula) return;
+    setHrDiagramMode(false);
+    setShowNebulae(true);
+    const localPos = computeNebulaLocalPosition(nebula, viewMorph, 0, dataMaxDistPc);
+    const len = Math.hypot(localPos[0], localPos[1], localPos[2]) || 1;
+    const camDist = viewMorph >= 0.5 ? 1150 : 760;
+    const nx = localPos[0] / len;
+    const ny = localPos[1] / len;
+    const nz = localPos[2] / len;
+    setRequestedCameraPose({
+      position: [nx * camDist, ny * camDist, nz * camDist],
+      target: viewMorph >= 0.5
+        ? [localPos[0] * 500 * 0.65, localPos[1] * 500 * 0.65, localPos[2] * 500 * 0.65]
+        : [0, 0, 0],
+    });
+    showToast(`☁ ${nebula.catalogId} ${nebula.name} — ${nebula.kind} (${Math.round(nebula.distPc * 3.26156).toLocaleString()} ly)`);
+  }, [dataMaxDistPc, showToast, viewMorph]);
+
   const handleSelectSearchResult = useCallback((result) => {
     if (result.type === 'star' && result.payload) {
       handleSelectHighlightedStar(result.payload);
+    } else if (result.type === 'nebula' && result.payload) {
+      handleSelectNebula(result.payload);
     } else if (result.type === 'constellation' && result.payload) {
       handleSelectConstellationFromScene(result.payload);
     } else if (result.type === 'iau-constellation' && result.payload) {
@@ -960,6 +1271,7 @@ export default function App() {
     handleSelectConstellationFromScene,
     handleSelectHighlightedStar,
     handleSelectIauConstellation,
+    handleSelectNebula,
   ]);
 
   const handleToggleFavoriteStar = useCallback((star) => {
@@ -1002,11 +1314,15 @@ export default function App() {
         throw new Error(`Wikipedia returned ${response.status}`);
       }
       const payload = await response.json();
+      const rawPageUrl = payload.content_urls?.desktop?.page;
+      const safePageUrl = isSafeWikiUrl(rawPageUrl, false) ? rawPageUrl : fallbackUrl;
+      const rawThumbUrl = payload.thumbnail?.source;
+      const safeThumbUrl = isSafeWikiUrl(rawThumbUrl, true) ? rawThumbUrl : null;
       setWikiPreview({
         title: payload.title || String(label || '').trim() || 'Wikipedia',
-        url: payload.content_urls?.desktop?.page || fallbackUrl,
+        url: safePageUrl,
         extract: payload.extract || '',
-        thumbnail: payload.thumbnail?.source || null,
+        thumbnail: safeThumbUrl,
         loading: false,
         error: '',
       });
@@ -1025,10 +1341,15 @@ export default function App() {
   const handleShareTarget = useCallback((target) => {
     const payload = {
       target,
-      camera: cameraPose,
+      camera: cameraPoseRef.current,
       settings: {
         colorMode,
         viewMorph: Number(viewMorph.toFixed(2)),
+        hrDiagramMode,
+        showExoplanets,
+        showNebulae,
+        showMeteors,
+        activeMeteorShowerId,
         maxDistPc: Number(clampedMaxDistPc.toFixed(2)),
         timeOffset,
         visibleFromEarthOnly,
@@ -1039,6 +1360,9 @@ export default function App() {
         temperatureMinK: safeTemperatureMinK,
         temperatureMaxK: safeTemperatureMaxK,
         selectedIauConstellationId,
+        skyCulture,
+        colorGradingEnabled,
+        toneMappingMode,
         appearance,
       },
     };
@@ -1058,22 +1382,32 @@ export default function App() {
       return;
     }
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text).catch((error) => {
+      navigator.clipboard.writeText(text).then(() => {
+        showToast('🔗 Share link copied to clipboard');
+      }).catch((error) => {
         console.warn('Copy failed:', error);
       });
     }
   }, [
     appearance,
-    cameraPose,
     clampedMaxDistPc,
     colorMode,
+    hrDiagramMode,
+    showExoplanets,
+    showNebulae,
+    showMeteors,
+    activeMeteorShowerId,
     observerSkyOnly,
     selectedIauConstellationId,
+    skyCulture,
+    colorGradingEnabled,
+    toneMappingMode,
     showConstellations,
     distanceSliderReversed,
     temperatureFilterEnabled,
     safeTemperatureMinK,
     safeTemperatureMaxK,
+    showToast,
     timeOffset,
     viewMorph,
     visibleFromEarthOnly,
@@ -1081,7 +1415,7 @@ export default function App() {
 
   const activeStar = activeConstellationTooltip || selectedIauConstellation
     ? null
-    : (selectedStar ?? hoveredStar);
+    : (effectiveSelectedStar ?? hoveredStar);
   const activeStarConstellation = useMemo(() => {
     if (!activeStar || activeStar.idx == null) return null;
     const constellationId = constellationModel.starToConstellation[activeStar.idx];
@@ -1111,7 +1445,6 @@ export default function App() {
     ),
     [favorites.constellations, selectedConstellation]
   );
-  const favoritesCount = favorites.stars.length + favorites.constellations.length;
   const favoriteItems = useMemo(() => {
     const starItems = favorites.stars
       .map((entry) => {
@@ -1139,12 +1472,56 @@ export default function App() {
       .filter(Boolean);
     return [...starItems, ...constellationItems];
   }, [constellationById, favorites.constellations, favorites.stars, namedStars]);
-  const observerLocationLabel = observerLocation.source === 'geolocation'
-    ? `Using ${observerLocation.label} for current visible sky.`
-    : observerLocation.label;
+  const observerLocationLabel = gyroEnabled
+    ? '🧭 AR Gyro Compass steering observer zenith in real time.'
+    : observerLocation.source === 'geolocation'
+      ? `Using ${observerLocation.label} for current visible sky.`
+      : observerLocation.label;
+
+  const handleCapturePostcard = useCallback(() => {
+    const glCanvas = document.querySelector('.app canvas');
+    if (!glCanvas) return;
+    const focusName = activeStar?.name
+      || selectedConstellation?.label
+      || selectedIauConstellation?.name
+      || (anchorStar ? `Perspective: ${anchorStar.name}` : 'All-Sky Stellar Atlas');
+    const modeLabel = hrDiagramMode
+      ? 'Hertzsprung–Russell Diagram'
+      : viewMorph >= 0.75
+        ? '3D Space Mode'
+        : viewMorph <= 0.15
+          ? 'Celestial Sphere'
+          : `Hybrid Morph (${Math.round(viewMorph * 100)}%)`;
+    const yr = Math.round(timeOffset);
+    const epochLabel = yr === 0 ? 'J2000.0' : `J2000 ${yr > 0 ? '+' : ''}${yr.toLocaleString()} yr`;
+    const ok = capturePostcardPng(glCanvas, {
+      targetLabel: focusName,
+      modeLabel: `${modeLabel} · ${colorMode === 'spectral' ? 'Spectral' : 'Distance'} Palette`,
+      epochLabel,
+      visibleCount: visibleStarCount,
+      maxDistLy: Math.round(clampedMaxDistPc * 3.26156),
+    });
+    if (ok) {
+      showToast('📸 Postcard PNG downloaded!');
+    }
+  }, [
+    activeStar,
+    anchorStar,
+    clampedMaxDistPc,
+    colorMode,
+    hrDiagramMode,
+    selectedConstellation,
+    selectedIauConstellation,
+    showToast,
+    timeOffset,
+    viewMorph,
+    visibleStarCount,
+  ]);
+
+  const isNightVision = appearance.themePreset === 'nightvision';
 
   return (
-    <div className="app">
+    <div className={`app${isNightVision ? ' night-vision-mode' : ''}`}>
       {!data && webglStatus.supported && <LoadingScreen />}
 
       <button
@@ -1154,11 +1531,47 @@ export default function App() {
         {panelCollapsed ? 'Show Panel' : 'Hide Panel'}
       </button>
 
+      {anchorStar && (
+        <div className="perspective-hud-banner">
+          <span>
+            🚀 Viewing from <strong>{anchorStar.name}</strong> ({(anchorStar.dist * 3.26156).toFixed(1)} ly from Sun)
+          </span>
+          <button className="perspective-return-btn" onClick={handleReturnToSun}>
+            ☀ Return to Sun
+          </button>
+        </div>
+      )}
+
+      {!anchorStar && hrDiagramMode && (
+        <div className="perspective-hud-banner hr-banner">
+          <span>
+            📊 <strong>Hertzsprung–Russell Diagram</strong> · Temperature (B−V) vs. Luminosity
+          </span>
+          <button className="perspective-return-btn" onClick={() => setHrDiagramMode(false)}>
+            Return to Sky
+          </button>
+        </div>
+      )}
+
+      {toastMessage && (
+        <div className="toast-pill" role="status" aria-live="polite">
+          {toastMessage}
+        </div>
+      )}
+
       {webglStatus.checked && !webglStatus.supported ? (
         <WebGLFallback reason={webglStatus.reason} />
       ) : (
         <StarScene
           viewMorph={viewMorph}
+          hrDiagramMode={hrDiagramMode}
+          showExoplanets={showExoplanets}
+          showNebulae={showNebulae}
+          onSelectNebula={handleSelectNebula}
+          showMeteors={showMeteors}
+          activeMeteorShowerId={activeMeteorShowerId}
+          warpTrigger={warpTrigger}
+          anchorStarIndex={anchorStar?.idx ?? null}
           paused={paused}
           handleCameraInteractionChange={handleCameraInteractionChange}
           handleCameraPoseChange={handleCameraPoseChange}
@@ -1189,6 +1602,11 @@ export default function App() {
           constellationOpacity={appearance.constellationOpacity}
           sunScale={appearance.sunScale}
           sunOpacity={appearance.sunOpacity}
+          milkyWayOpacity={appearance.milkyWayOpacity ?? 0.72}
+          isNightVision={isNightVision}
+          colorGradingEnabled={colorGradingEnabled}
+          toneMappingMode={toneMappingMode}
+          themePreset={appearance.themePreset}
           temperatureFilterEnabled={temperatureFilterEnabled}
           temperatureMinK={temperatureMinK}
           temperatureMaxK={temperatureMaxK}
@@ -1200,7 +1618,7 @@ export default function App() {
           iauZodiacLineIndexPairs={iauZodiacLineIndexPairs}
           selectedIauConstellationId={selectedIauConstellationId}
           highlightAllZodiac={highlightAllZodiac}
-          onRequestCameraPose={setRequestedCameraPose}
+          skyCultureAccentColor={activeSkyCulture.accentColor}
           onConstellationOffscreen={handleConstellationOffscreen}
           constellationTargetRef={constellationTargetRef}
         />
@@ -1235,7 +1653,6 @@ export default function App() {
           appearance={appearance}
           onSelectThemePreset={handleSelectThemePreset}
           onSetAppearanceValue={handleSetAppearanceValue}
-          favoritesCount={favoritesCount}
           favoriteItems={favoriteItems}
           observationSummary={observationSummary}
           temperatureFilterEnabled={temperatureFilterEnabled}
@@ -1258,6 +1675,27 @@ export default function App() {
           onSelectIauConstellation={handleSelectIauConstellation}
           highlightAllZodiac={highlightAllZodiac}
           setHighlightAllZodiac={setHighlightAllZodiac}
+          skyCulture={skyCulture}
+          onSelectSkyCulture={handleSelectSkyCulture}
+          hrDiagramMode={hrDiagramMode}
+          setHrDiagramMode={setHrDiagramMode}
+          showExoplanets={showExoplanets}
+          setShowExoplanets={setShowExoplanets}
+          showNebulae={showNebulae}
+          setShowNebulae={setShowNebulae}
+          onSelectNebula={handleSelectNebula}
+          showMeteors={showMeteors}
+          setShowMeteors={setShowMeteors}
+          activeMeteorShowerId={activeMeteorShowerId}
+          setActiveMeteorShowerId={setActiveMeteorShowerId}
+          exoplanetStars={exoplanetStars}
+          gyroEnabled={gyroEnabled}
+          onToggleGyro={handleToggleGyro}
+          onCapturePostcard={handleCapturePostcard}
+          colorGradingEnabled={colorGradingEnabled}
+          setColorGradingEnabled={setColorGradingEnabled}
+          toneMappingMode={toneMappingMode}
+          setToneMappingMode={setToneMappingMode}
         />
       )}
 
@@ -1271,6 +1709,7 @@ export default function App() {
           onToggleFavorite={selectedConstellation ? handleToggleFavoriteConstellation : null}
           onShareTarget={selectedConstellation ? handleShareTarget : null}
           onOpenWiki={handleOpenWiki}
+          onCapturePostcard={handleCapturePostcard}
         />
       )}
 
@@ -1280,11 +1719,15 @@ export default function App() {
           accentColor={activeTooltipAccent}
           constellation={activeStarConstellation}
           onHighlightConstellation={handleHighlightConstellation}
-          onClearFocus={selectedStar ? handleClearFocus : null}
+          onClearFocus={effectiveSelectedStar ? handleClearFocus : null}
           isFavorite={isActiveStarFavorite}
           onToggleFavorite={handleToggleFavoriteStar}
           onOpenWiki={handleOpenWiki}
           onShareTarget={handleShareTarget}
+          anchorStar={anchorStar}
+          onFlyToStar={handleFlyToStar}
+          onReturnToSun={handleReturnToSun}
+          onCapturePostcard={handleCapturePostcard}
         />
       )}
 
@@ -1293,6 +1736,7 @@ export default function App() {
           constellation={selectedIauConstellation}
           onOpenWiki={handleOpenWiki}
           onClearFocus={handleClearFocus}
+          onCapturePostcard={handleCapturePostcard}
         />
       )}
 
@@ -1305,10 +1749,11 @@ export default function App() {
             const { worldX, worldY, worldZ } = constellationOffscreen;
             if (worldX == null) return;
             const len = Math.sqrt(worldX * worldX + worldY * worldY + worldZ * worldZ) || 1;
+            const pos = cameraPoseRef.current.position;
             const camDist = Math.sqrt(
-              cameraPose.position[0] ** 2 +
-              cameraPose.position[1] ** 2 +
-              cameraPose.position[2] ** 2
+              pos[0] ** 2 +
+              pos[1] ** 2 +
+              pos[2] ** 2
             ) || 760;
             setRequestedCameraPose({
               position: [(worldX / len) * camDist, (worldY / len) * camDist, (worldZ / len) * camDist],
@@ -1321,7 +1766,11 @@ export default function App() {
       <WikiPreview
         preview={wikiPreview}
         onClose={() => setWikiPreview(null)}
-        onOpenExternal={(url) => window.open(url, '_blank', 'noopener,noreferrer')}
+        onOpenExternal={(url) => {
+          if (isSafeWikiUrl(url, false)) {
+            window.open(url, '_blank', 'noopener,noreferrer');
+          }
+        }}
       />
     </div>
   );

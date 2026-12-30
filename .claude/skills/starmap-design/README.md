@@ -13,9 +13,9 @@ Use this skill to produce:
 
 ## Canonical surfaces (Stellar Atlas)
 
-1. **3D Star Canvas** — primary scene and interaction space (`src/StarField.jsx`, `src/App.jsx`).
-2. **Control Panel** — left navigation, filters, toggles, and presets (`src/App.jsx`, `src/index.css`).
-3. **Information Overlays** — star/constellation tooltips + wiki preview (`src/App.jsx`, `src/index.css`).
+1. **3D Star Canvas** — primary scene and interaction space (`src/StarField.jsx`, `src/BurningSun.jsx`, `src/App.jsx`).
+2. **Control Panel** — left navigation, filters, toggles, and presets (`src/ControlPanel.jsx`, `src/index.css`).
+3. **Information Overlays** — star/constellation tooltips, off-screen indicator, and wiki preview (`src/StarTooltip.jsx`, `src/Tooltips.jsx`, `src/index.css`).
 
 Treat these as separate first-class surfaces. Avoid mixing interaction density
 between them.
@@ -23,11 +23,14 @@ between them.
 ## Source of truth
 
 - Behavior + orchestration: `src/App.jsx`
-- Rendering + picking: `src/StarField.jsx`
+- Side panel UI + tabs: `src/ControlPanel.jsx`
+- Tooltips + overlays: `src/StarTooltip.jsx`, `src/Tooltips.jsx`
+- Rendering + picking: `src/StarField.jsx`, `src/BurningSun.jsx`
 - Camera interaction: `src/CameraController.jsx`
 - Data parsing + derived metrics: `src/useStarData.js`
 - Color systems: `src/starColor.js`
-- Official IAU metadata: `src/iauConstellations.js`
+- Official IAU metadata & 3D lines: `src/iauConstellations.js`, `src/iauConstellationLines.js`
+- Shared constants & astronomy/URL utilities: `src/constants.js`, `src/utils.js`
 - Styling tokens/patterns: `src/index.css`
 
 If building production code, use existing values/components. Do not duplicate

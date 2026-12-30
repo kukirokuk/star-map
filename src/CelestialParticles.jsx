@@ -20,6 +20,7 @@ export function WarpStreaks({
   warpTrigger = 0,
   timeOffset = 0,
   isNightVision = false,
+  reducedMotion = false,
 }) {
   const groupRef = useRef();
   const linesRef = useRef();
@@ -72,6 +73,13 @@ export function WarpStreaks({
     const grp = groupRef.current;
     const mat = matRef.current;
     if (!grp || !mat) return;
+
+    if (reducedMotion) {
+      grp.visible = false;
+      intensityRef.current = 0;
+      burstAgeRef.current = 99;
+      return;
+    }
 
     if (warpTrigger !== prevTriggerRef.current) {
       prevTriggerRef.current = warpTrigger;

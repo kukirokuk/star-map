@@ -5,16 +5,25 @@ import { SKY_CULTURES, getSkyCultureById } from './skyCultures';
 import { DEEP_SKY_NEBULAE } from './deepSkyCatalog';
 import { METEOR_SHOWERS } from './meteorCatalog';
 
-
 function sliderStyle(val, min, max) {
   const pct = ((val - min) / (max - min)) * 100;
   return {
-    background: `linear-gradient(to right, #4488ff ${pct}%, #1a2040 ${pct}%)`,
+    background: `linear-gradient(to right, var(--accent) ${pct}%, rgba(25, 39, 79, 0.9) ${pct}%)`,
   };
 }
 
 const LOG_MIN = Math.log10(1);
 const LOG_MAX = 5;
+
+const TABS = [
+  { id: 'explore', label: 'Explore', hint: 'View mode, color palette, distance touchpad, and filters.' },
+  { id: 'timesky', label: 'Time & Sky', hint: 'Epoch scrubber, observer horizon, AR gyro, and animation.' },
+  { id: 'overlays', label: 'Overlays', hint: 'Themes, sky cultures, constellations, nebulae, exoplanets, and postcard export.' },
+];
+
+const plural = (count, singular, pluralForm = `${singular}s`) => (
+  `${count.toLocaleString()} ${count === 1 ? singular : pluralForm}`
+);
 
 function UniversalTouchpad({
   maxDistPc,
@@ -101,6 +110,8 @@ function UniversalTouchpad({
       <div
         ref={padRef}
         className="universal-touchpad"
+        role="region"
+        aria-label="2D distance and view depth touchpad"
         title="Drag inside this map to control distance (left↔right) and view depth (up↕down)."
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -120,6 +131,7 @@ function UniversalTouchpad({
         {starDots.map((star) => (
           <button
             key={`${star.hip}-${star.name}`}
+            type="button"
             className={`universal-star-dot${star.inRange ? ' in-range' : ''}${selectedStarIndex === star.idx ? ' selected' : ''}`}
             style={{ left: `${star.xPercent}%`, top: `${star.yPercent}%` }}
             onPointerDown={(event) => event.stopPropagation()}
@@ -129,7 +141,7 @@ function UniversalTouchpad({
             }}
             title={star.name}
           >
-            <span className="universal-star-name">{star.name}</span>
+            <span className="universal-star-name" dir="auto">{star.name}</span>
           </button>
         ))}
 
@@ -149,18 +161,6 @@ function UniversalTouchpad({
       <div className="universal-axis">
         <span>Sphere ↓ · Space ↑</span>
         <span>Near ← · Far →</span>
-      </div>
-    </div>
-  );
-}
-
-function TabPrimer({ icon, title, subtitle }) {
-  return (
-    <div className="tab-primer" role="note">
-      <div className="tab-primer-icon" aria-hidden>{icon}</div>
-      <div className="tab-primer-body">
-        <strong>{title}</strong>
-        <span>{subtitle}</span>
       </div>
     </div>
   );
@@ -232,236 +232,320 @@ export default memo(function ControlPanel({
   setColorGradingEnabled,
   toneMappingMode = 'auto',
   setToneMappingMode,
+  panelLayout = 'sidebar',
+  setPanelLayout,
 }) {
-  const [activeTab, setActiveTab] = useState(() => (
-    typeof window !== 'undefined' && window.innerWidth <= 640 ? 'universal' : 'explore'
-  ));
+  const [activeTab, setActiveTab] = useState('explore');
+  const [savedOpen, setSavedOpen] = useState(false);
+  const tabButtonRefs = useRef({});
   const activeCulture = getSkyCultureById(skyCulture);
+
   const timeYears = Math.round(timeOffset);
-  const ly = (maxDistPc * 3.26156).toFixed(0);
-  const logVal = Math.log10(maxDistPc);
+  const ly = Math.round(maxDistPc * 3.26156);
+  const logVal = Math.log10(Math.max(1, maxDistPc));
   const distanceSliderUiValue = distanceSliderReversed
     ? LOG_MAX - (logVal - LOG_MIN)
     : logVal;
 
-  const tabs = [
-    { id: 'universal', icon: '◎', label: 'Quick' },
-    { id: 'explore', icon: '✦', label: 'Explore' },
-    { id: 'filter',  icon: '⊕', label: 'Filter'  },
-    { id: 'time',    icon: '◷', label: 'Time'    },
-    { id: 'look',    icon: '✺', label: 'Look'    },
-    { id: 'find',    icon: '☰', label: 'Find'    },
-  ];
-  const tabHints = {
-    universal: 'All-in-one navigation with touchpad + quick toggles.',
-    explore: 'Primary scene controls for color, depth, H–R diagram, and exoplanets.',
-    filter: 'Visibility filters for range, horizon, AR gyro, and temperature.',
-    time: 'Travel across epochs and preview proper-motion changes.',
-    look: 'Tune scene aesthetics, night-vision theme, and postcard export.',
-    find: 'Search stars and explore official IAU constellations.',
-  };
+  const activeFilterChips = useMemo(() => {
+    const chips = [];
+    if (visibleFromEarthOnly) {
+      chips.push({
+        id: 'naked-eye',
+        label: '👁 Naked-eye',
+        reset: () => setVisibleFromEarthOnly(false),
+      });
+    }
+    if (observerSkyOnly) {
+      chips.push({
+        id: 'horizon',
+        label: gyroEnabled ? '🧭 Gyro horizon' : '🧭 Above horizon',
+        reset: () => {
+          setObserverSkyOnly(false);
+          if (gyroEnabled) onToggleGyro?.();
+        },
+      });
+    }
+    if (colorMode === 'spectral' && temperatureFilterEnabled) {
+      chips.push({
+        id: 'temp',
+        label: `🌡 ${Math.round(temperatureMinK).toLocaleString()}–${Math.round(temperatureMaxK).toLocaleString()} K`,
+        reset: () => setTemperatureFilterEnabled(false),
+      });
+    }
+    if (timeYears !== 0) {
+      chips.push({
+        id: 'epoch',
+        label: `⏱ ${timeYears > 0 ? '+' : ''}${timeYears.toLocaleString()} yr`,
+        reset: () => setTimeOffset(0),
+      });
+    }
+    if (maxDistPc < dataMaxDistPc * 0.99) {
+      chips.push({
+        id: 'dist',
+        label: `📡 ≤ ${ly.toLocaleString()} ly`,
+        reset: () => setMaxDistPc(dataMaxDistPc),
+      });
+    }
+    return chips;
+  }, [
+    colorMode,
+    dataMaxDistPc,
+    gyroEnabled,
+    ly,
+    maxDistPc,
+    observerSkyOnly,
+    onToggleGyro,
+    setMaxDistPc,
+    setObserverSkyOnly,
+    setTemperatureFilterEnabled,
+    setTimeOffset,
+    setVisibleFromEarthOnly,
+    temperatureFilterEnabled,
+    temperatureMaxK,
+    temperatureMinK,
+    timeYears,
+    visibleFromEarthOnly,
+  ]);
+
+  const handleTabKeyDown = useCallback((event, index) => {
+    let nextIndex = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (index + 1) % TABS.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (index - 1 + TABS.length) % TABS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = TABS.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = TABS[nextIndex];
+    setActiveTab(nextTab.id);
+    tabButtonRefs.current[nextTab.id]?.focus();
+  }, []);
 
   return (
-    <div className="control-panel">
-      <div className="tab-bar">
-        {tabs.map(tab => (
+    <aside
+      id="stellar-control-panel"
+      className="control-panel panel-v2"
+      aria-label="Stellar Atlas controls"
+    >
+      {/* ── Always-Visible Header: Brand + Global Search + Active Filter Chips ── */}
+      <div className="panel-header-v2">
+        <div className="brand-row">
+          <div className="brand-title-wrap">
+            <h1 className="brand-title">Stellar Atlas</h1>
+            <span className="metrics-inline">
+              {plural(visibleStarCount, 'star')} · {ly.toLocaleString()} ly
+            </span>
+          </div>
+          <div className="brand-actions">
+            {setPanelLayout && (
+              <button
+                type="button"
+                className="layout-toggle-btn"
+                aria-pressed={panelLayout === 'dock'}
+                aria-label={panelLayout === 'dock' ? 'Switch to sidebar layout' : 'Switch to bottom dock layout'}
+                onClick={() => setPanelLayout((prev) => (prev === 'dock' ? 'sidebar' : 'dock'))}
+                title="Switch between left sidebar and bottom dock layout."
+              >
+                {panelLayout === 'dock' ? 'Sidebar' : 'Dock'}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`pause-btn ${paused ? 'paused' : ''}`}
+              aria-label={paused ? 'Resume animation' : 'Pause animation'}
+              aria-pressed={paused}
+              onClick={() => setPaused((p) => !p)}
+              title={paused ? 'Resume animation' : 'Pause animation'}
+            >
+              {paused ? '▶' : '⏸'}
+            </button>
+          </div>
+        </div>
+
+        <div className="search-row-v2">
+          <input
+            className="search-input"
+            type="text"
+            aria-label="Search stars, nebulae, exoplanets, or constellations"
+            value={searchQuery}
+            placeholder="Search star, planet, nebula…"
+            title="Search named stars, exoplanets, nebulae, custom groups, and sky patterns."
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          <button
+            type="button"
+            className="saved-trigger"
+            aria-pressed={savedOpen}
+            aria-label={`Saved targets (${favoriteItems.length})`}
+            onClick={() => setSavedOpen((prev) => !prev)}
+            title={`${plural(favoriteItems.length, 'saved target')} · ${plural(observationSummary.streakDays, 'day')} streak`}
+          >
+            ★ {favoriteItems.length}
+          </button>
+        </div>
+
+        {searchResults.length > 0 && (
+          <ul className="search-results" aria-label="Search results">
+            {searchResults.slice(0, 6).map((result) => (
+              <li key={`${result.type}-${result.id}`}>
+                <button
+                  type="button"
+                  className="search-result-btn"
+                  onClick={() => onSelectSearchResult(result)}
+                  title={`Select ${result.label}.`}
+                >
+                  <span dir="auto">{result.label}</span>
+                  <small>
+                    {result.type === 'star' ? '★ Star'
+                      : result.type === 'nebula' ? '☁ DSO'
+                      : result.type === 'iau-constellation' ? '⬡ Sky' : '◎ Group'}
+                  </small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {searchQuery.trim().length >= 2 && searchResults.length === 0 && (
+          <div className="notable-empty">No match in catalog.</div>
+        )}
+
+        {savedOpen && (
+          <div className="saved-popover" role="region" aria-label="Saved targets">
+            <div className="tab-section-title" style={{ marginBottom: 0 }}>
+              Saved targets · {observationSummary.streakDays}d streak
+            </div>
+            <ul className="search-results">
+              {favoriteItems.slice(0, 6).map((result) => (
+                <li key={`favorite-${result.type}-${result.id}`}>
+                  <button
+                    type="button"
+                    className="search-result-btn"
+                    onClick={() => {
+                      onSelectSearchResult(result);
+                      setSavedOpen(false);
+                    }}
+                    title={`Jump to saved target ${result.label}.`}
+                  >
+                    <span dir="auto">{result.label}</span>
+                    <small>★ saved</small>
+                  </button>
+                </li>
+              ))}
+              {favoriteItems.length === 0 && (
+                <li className="notable-empty">No saved targets yet.</li>
+              )}
+            </ul>
+          </div>
+        )}
+
+        {activeFilterChips.length > 0 && (
+          <div className="active-filter-chips" aria-label="Active filters">
+            {activeFilterChips.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                className="active-filter-chip"
+                onClick={chip.reset}
+                aria-label={`Reset filter ${chip.label}`}
+                title="Click to reset this active filter."
+              >
+                <span>{chip.label}</span>
+                <span className="chip-x" aria-hidden="true">×</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── 3-Tab WAI-ARIA Tablist ─────────────────────────────────────────────── */}
+      <div className="tab-bar tab-bar-v2" role="tablist" aria-label="Control panel sections">
+        {TABS.map((tab, idx) => (
           <button
             key={tab.id}
+            id={`tab-${tab.id}`}
+            ref={(el) => { tabButtonRefs.current[tab.id] = el; }}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            aria-controls={`tabpanel-${tab.id}`}
+            tabIndex={activeTab === tab.id ? 0 : -1}
             className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
             onClick={() => setActiveTab(tab.id)}
-            title={tabHints[tab.id]}
+            onKeyDown={(e) => handleTabKeyDown(e, idx)}
+            title={tab.hint}
           >
-            <span className="tab-icon">{tab.icon}</span>
-            <span className="tab-label">{tab.label}</span>
+            {tab.label}
           </button>
         ))}
       </div>
 
-      <div className="tab-content">
-
-        {/* ── Universal ─────────────────────────────────────────── */}
-        {activeTab === 'universal' && (
+      {/* ── Active Tab Panel ───────────────────────────────────────────────────── */}
+      <div
+        className="tab-content"
+        role="tabpanel"
+        id={`tabpanel-${activeTab}`}
+        aria-labelledby={`tab-${activeTab}`}
+      >
+        {/* ── Tab 1: Explore ───────────────────────────────────────────────────── */}
+        {activeTab === 'explore' && (
           <>
-            <div className="tab-panel-header">
-              <span className="tab-panel-title">Universal navigator</span>
-              <button
-                className={`pause-btn ${paused ? 'paused' : ''}`}
-                onClick={() => setPaused((p) => !p)}
-                title={paused ? 'Resume animation' : 'Pause animation'}
-              >{paused ? '▶' : '⏸'}</button>
-            </div>
-            <TabPrimer
-              icon="🧭"
-              title="Move the universe in one gesture"
-              subtitle="Drag to set depth and distance, then tap a star dot to jump focus."
-            />
-
-            <UniversalTouchpad
-              maxDistPc={maxDistPc}
-              setMaxDistPc={setMaxDistPc}
-              dataMaxDistPc={dataMaxDistPc}
-              viewMorph={viewMorph}
-              setViewMorph={(val) => {
-                setHrDiagramMode?.(false);
-                setViewMorph(val);
-              }}
-              priorityStars={priorityStars}
-              selectedStarIndex={selectedStarIndex}
-              onSelectHighlightedStar={onSelectHighlightedStar}
-            />
-
             <div className="tab-section">
-              <div className="tab-section-title">⚡ Quick actions</div>
-              <div className="toggle-row">
+              <div className="tab-section-title">View mode</div>
+              <div className="toggle-row" style={{ marginBottom: '6px' }}>
                 <button
-                  className={`toggle-btn ${colorMode === 'distance' ? 'active' : ''}`}
-                  onClick={() => setColorMode('distance')}
-                  title="Color stars by distance bands."
-                >Distance</button>
-                <button
-                  className={`toggle-btn ${colorMode === 'spectral' ? 'active' : ''}`}
-                  onClick={() => setColorMode('spectral')}
-                  title="Color stars by stellar temperature class."
-                >Spectral</button>
-              </div>
-              <div className="toggle-row">
-                <button
-                  className={`toggle-btn ${visibleFromEarthOnly ? 'active' : ''}`}
-                  onClick={() => setVisibleFromEarthOnly(true)}
-                  title="Show only naked-eye stars (magnitude 6 and brighter)."
-                >Naked-eye</button>
-                <button
-                  className={`toggle-btn ${!visibleFromEarthOnly ? 'active' : ''}`}
-                  onClick={() => setVisibleFromEarthOnly(false)}
-                  title="Show all catalog stars in range."
-                >All stars</button>
-              </div>
-              <div className="toggle-row">
-                <button
-                  className={`toggle-btn ${observerSkyOnly ? 'active' : ''}`}
-                  onClick={() => setObserverSkyOnly(true)}
-                  title="Limit stars to those above your local horizon."
-                >Above horizon</button>
-                <button
-                  className={`toggle-btn ${!observerSkyOnly ? 'active' : ''}`}
-                  onClick={() => setObserverSkyOnly(false)}
-                  title="Show the full celestial sphere."
-                >Full sky</button>
-              </div>
-              <div className="toggle-row">
-                <button
-                  className={`toggle-btn ${showExoplanets ? 'active' : ''}`}
-                  onClick={() => setShowExoplanets?.((prev) => !prev)}
-                  title="Highlight confirmed exoplanet host stars."
-                >🪐 Exoplanets</button>
-                {onCapturePostcard && (
-                  <button
-                    className="toggle-btn"
-                    onClick={onCapturePostcard}
-                    title="Export high-resolution PNG postcard of current view."
-                  >📸 Postcard</button>
-                )}
-              </div>
-            </div>
-
-            <div className="tab-section">
-              <div className="tab-section-title">🌐 View depth &amp; mode</div>
-              <div className="toggle-row">
-                <button
+                  type="button"
                   className={`toggle-btn ${!hrDiagramMode && viewMorph < 0.15 ? 'active' : ''}`}
+                  aria-pressed={!hrDiagramMode && viewMorph < 0.15}
                   onClick={() => { setHrDiagramMode?.(false); setViewMorph(0); }}
-                  title="Use the celestial sphere projection."
+                  title="Celestial sphere view from Earth."
                 >Sphere</button>
                 <button
-                  className={`toggle-btn ${!hrDiagramMode && viewMorph >= 0.35 && viewMorph <= 0.65 ? 'active' : ''}`}
-                  onClick={() => { setHrDiagramMode?.(false); setViewMorph(0.5); }}
-                  title="Blend sphere and real 3D distance."
-                >Blend</button>
-                <button
-                  className={`toggle-btn ${!hrDiagramMode && viewMorph > 0.85 ? 'active' : ''}`}
+                  type="button"
+                  className={`toggle-btn ${!hrDiagramMode && viewMorph >= 0.85 ? 'active' : ''}`}
+                  aria-pressed={!hrDiagramMode && viewMorph >= 0.85}
                   onClick={() => { setHrDiagramMode?.(false); setViewMorph(1); }}
-                  title="Use full 3D distance layout."
-                >Space</button>
+                  title="True 3D logarithmic distance space."
+                >3D Space</button>
                 <button
+                  type="button"
                   className={`toggle-btn ${hrDiagramMode ? 'active' : ''}`}
+                  aria-pressed={hrDiagramMode}
                   onClick={() => setHrDiagramMode?.((prev) => !prev)}
-                  title="Morph stars into the astrophysical Hertzsprung–Russell Diagram."
-                >H–R Plot</button>
-              </div>
-            </div>
-
-            <div className="tab-section">
-              <div className="tab-section-title">
-                ⏱ {timeYears >= 0 ? '+' : ''}{timeYears.toLocaleString()} yr from J2000
+                  title="Morph all 83,479 stars into the Hertzsprung–Russell diagram (Temperature vs. Luminosity)."
+                >📊 H–R</button>
               </div>
               <input
                 type="range"
                 className="slider"
-                min={-50000}
-                max={50000}
-                step={100}
-                value={timeOffset}
-                style={sliderStyle(timeOffset, -50000, 50000)}
-                title="Shift star positions using measured proper motion."
-                onChange={(e) => setTimeOffset(Number(e.target.value))}
+                min={0} max={1} step={0.01}
+                value={viewMorph}
+                aria-label="View depth blend from sphere to 3D space"
+                aria-valuetext={`${Math.round(viewMorph * 100)}% 3D space`}
+                style={sliderStyle(viewMorph, 0, 1)}
+                title="Blend from sphere map to true 3D space."
+                onChange={(e) => {
+                  setHrDiagramMode?.(false);
+                  setViewMorph(Number(e.target.value));
+                }}
               />
-              <div className="slider-labels">
-                <span>−50k yr</span>
-                <button className="reset-btn" onClick={() => setTimeOffset(0)} title="Reset to present-day reference epoch.">J2000</button>
-                <span>+50k yr</span>
+              <div className="slider-labels view-mode-scale">
+                <span>Sphere</span>
+                <span>{Math.round(viewMorph * 100)}% Space</span>
               </div>
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">⭐ Highlights in range</div>
-              <ul className="notable-list">
-                {notableStars.map((star) => (
-                  <li key={`${star.hip}-${star.name}`}>
-                    <button
-                      className={`notable-btn ${selectedStarIndex === star.idx ? 'active' : ''}`}
-                      onClick={() => onSelectHighlightedStar(star)}
-                      title={`Center and inspect ${star.name}.`}
-                    >
-                      <span>{star.name}</span>
-                      <span>{(star.dist * 3.26156).toFixed(0)} ly</span>
-                    </button>
-                  </li>
-                ))}
-                {notableStars.length === 0 && (
-                  <li className="notable-empty">Expand distance to discover famous stars.</li>
-                )}
-              </ul>
-            </div>
-          </>
-        )}
-
-        {/* ── Explore ───────────────────────────────────────────── */}
-        {activeTab === 'explore' && (
-          <>
-            <div className="tab-panel-header">
-              <span className="tab-panel-title">Stellar Atlas</span>
-              <button
-                className={`pause-btn ${paused ? 'paused' : ''}`}
-                onClick={() => setPaused(p => !p)}
-                title={paused ? 'Resume animation' : 'Pause animation'}
-              >{paused ? '▶' : '⏸'}</button>
-            </div>
-            <TabPrimer
-              icon="✨"
-              title="Start here"
-              subtitle="Pick color, depth or H–R diagram, and explore confirmed exoplanet systems."
-            />
-
-            <div className="status-badge">
-              <span className="status-chip">{visibleStarCount.toLocaleString()} stars</span>
-              <span className="status-chip">{Number(ly).toLocaleString()} ly</span>
-            </div>
-
-            <div className="tab-section">
-              <div className="tab-section-title">🎨 Color mode</div>
+              <div className="tab-section-title">Color palette</div>
               <div className="color-mode-swatch-row">
                 <button
+                  type="button"
                   className={`color-mode-swatch-btn ${colorMode === 'distance' ? 'active' : ''}`}
+                  aria-pressed={colorMode === 'distance'}
                   onClick={() => setColorMode('distance')}
                   title="Color stars by relative distance."
                 >
@@ -469,7 +553,9 @@ export default memo(function ControlPanel({
                   <span>Distance</span>
                 </button>
                 <button
+                  type="button"
                   className={`color-mode-swatch-btn ${colorMode === 'spectral' ? 'active' : ''}`}
+                  aria-pressed={colorMode === 'spectral'}
                   onClick={() => setColorMode('spectral')}
                   title="Color stars by spectral class (temperature)."
                 >
@@ -480,44 +566,24 @@ export default memo(function ControlPanel({
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">🌐 View mode &amp; depth</div>
-              <div className="toggle-row" style={{ marginBottom: '8px' }}>
-                <button
-                  className={`toggle-btn ${!hrDiagramMode && viewMorph < 0.15 ? 'active' : ''}`}
-                  onClick={() => { setHrDiagramMode?.(false); setViewMorph(0); }}
-                  title="Celestial sphere view from Earth."
-                >Sphere</button>
-                <button
-                  className={`toggle-btn ${!hrDiagramMode && viewMorph >= 0.85 ? 'active' : ''}`}
-                  onClick={() => { setHrDiagramMode?.(false); setViewMorph(1); }}
-                  title="True 3D logarithmic distance space."
-                >3D Space</button>
-                <button
-                  className={`toggle-btn ${hrDiagramMode ? 'active' : ''}`}
-                  onClick={() => setHrDiagramMode?.((prev) => !prev)}
-                  title="Morph all 83,479 stars into the Hertzsprung–Russell diagram (Temperature vs. Luminosity)."
-                >📊 H–R</button>
-              </div>
-              <input
-                type="range"
-                className="slider"
-                min={0} max={1} step={0.01}
-                value={viewMorph}
-                style={sliderStyle(viewMorph, 0, 1)}
-                title="Blend from sphere map to true 3D space."
-                onChange={(e) => {
+              <div className="tab-section-title">Distance × Depth pad</div>
+              <UniversalTouchpad
+                maxDistPc={maxDistPc}
+                setMaxDistPc={setMaxDistPc}
+                dataMaxDistPc={dataMaxDistPc}
+                viewMorph={viewMorph}
+                setViewMorph={(val) => {
                   setHrDiagramMode?.(false);
-                  setViewMorph(Number(e.target.value));
+                  setViewMorph(val);
                 }}
+                priorityStars={priorityStars}
+                selectedStarIndex={selectedStarIndex}
+                onSelectHighlightedStar={onSelectHighlightedStar}
               />
-              <div className="slider-labels view-mode-scale">
-                <span>Sphere</span>
-                <span>Space</span>
-              </div>
             </div>
 
             <div className="tab-section">
-              <div className="tab-section-title">📡 Distance</div>
+              <div className="tab-section-title">Distance milestones</div>
               <div className="milestone-grid">
                 {DISTANCE_MILESTONES.map((milestone) => {
                   const selected =
@@ -525,7 +591,9 @@ export default memo(function ControlPanel({
                   return (
                     <button
                       key={milestone.id}
+                      type="button"
                       className={`milestone-btn ${selected ? 'active' : ''}`}
+                      aria-pressed={selected}
                       onClick={() => setMaxDistPc(Math.min(milestone.pc, dataMaxDistPc))}
                       title={milestone.hint}
                     >
@@ -538,380 +606,229 @@ export default memo(function ControlPanel({
             </div>
 
             <div className="tab-section">
-              <div className="find-section-header" style={{ marginBottom: '6px' }}>
-                <span className="tab-section-title" style={{ marginBottom: 0 }}>🪐 Exoplanet hosts</span>
-                <button
-                  className={`highlight-all-btn${showExoplanets ? ' active' : ''}`}
-                  onClick={() => setShowExoplanets?.((prev) => !prev)}
-                  title="Toggle 3D orbital rings & labels on confirmed exoplanet host stars."
-                >
-                  {showExoplanets ? 'Rings on' : 'Show rings'}
-                </button>
+              <div className="tab-section-title">
+                Highlights in range · {plural(notableStars.length, 'star')}
               </div>
-              {exoplanetStars.length > 0 && (
-                <ul className="notable-list">
-                  {exoplanetStars.slice(0, 6).map((star) => (
-                    <li key={`exo-${star.hip}`}>
-                      <button
-                        className={`notable-btn ${selectedStarIndex === star.idx ? 'active' : ''}`}
-                        onClick={() => {
-                          setShowExoplanets?.(true);
-                          onSelectHighlightedStar(star);
-                        }}
-                        title={`${star.host.systemName}: ${star.host.notable}`}
-                      >
-                        <span>
-                          🪐 {star.host.systemName}
-                          {star.host.planets.some((p) => p.hz) ? ' · HZ' : ''}
-                        </span>
-                        <span>{star.host.planetCount}p · {(star.dist * 3.26156).toFixed(0)} ly</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="tab-section">
-              <div className="find-section-header" style={{ marginBottom: '6px' }}>
-                <span className="tab-section-title" style={{ marginBottom: 0 }}>☁ Deep-sky nebulae</span>
-                <button
-                  className={`highlight-all-btn${showNebulae ? ' active' : ''}`}
-                  onClick={() => setShowNebulae?.((prev) => !prev)}
-                  title="Toggle volumetric procedural nebulae and galaxies (M42, Carina, M31, etc.)."
-                >
-                  {showNebulae ? 'Nebulae on' : 'Show nebulae'}
-                </button>
-              </div>
-              <ul className="notable-list">
-                {DEEP_SKY_NEBULAE.slice(0, 5).map((nebula) => (
-                  <li key={nebula.id}>
-                    <button
-                      className="notable-btn"
-                      onClick={() => onSelectNebula?.(nebula)}
-                      title={`${nebula.name} (${nebula.kind}): ${nebula.description}`}
-                    >
-                      <span>☁ {nebula.catalogId} · {nebula.name}</span>
-                      <span>{nebula.distPc >= 10000 ? `${(nebula.distPc * 3.26156 / 1e6).toFixed(1)}M ly` : `${Math.round(nebula.distPc * 3.26156).toLocaleString()} ly`}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="tab-section">
-              <div className="tab-section-title">⭐ Highlights in range</div>
               <ul className="notable-list">
                 {notableStars.map((star) => (
                   <li key={`${star.hip}-${star.name}`}>
                     <button
+                      type="button"
                       className={`notable-btn ${selectedStarIndex === star.idx ? 'active' : ''}`}
+                      aria-pressed={selectedStarIndex === star.idx}
                       onClick={() => onSelectHighlightedStar(star)}
                       title={`Center and inspect ${star.name}.`}
                     >
-                      <span>{star.name}</span>
+                      <span dir="auto">{star.name}</span>
                       <span>{(star.dist * 3.26156).toFixed(0)} ly</span>
                     </button>
                   </li>
                 ))}
                 {notableStars.length === 0 && (
-                  <li className="notable-empty">Expand distance to discover famous stars.</li>
+                  <li className="notable-empty">Expand distance or reset an active chip above.</li>
                 )}
               </ul>
             </div>
-          </>
-        )}
 
-        {/* ── Filter ────────────────────────────────────────────── */}
-        {activeTab === 'filter' && (
-          <>
-            <TabPrimer
-              icon="🧪"
-              title="Filter the sky"
-              subtitle="Trim the scene by visibility, horizon, and stellar temperature."
-            />
-            <div className="tab-section">
-              <div className="tab-section-title">👁 Stars shown</div>
-              <div className="toggle-row">
-                <button
-                  className={`toggle-btn ${visibleFromEarthOnly ? 'active' : ''}`}
-                  onClick={() => setVisibleFromEarthOnly(true)}
-                  title="Show stars generally visible to the naked eye."
-                >Naked-eye</button>
-                <button
-                  className={`toggle-btn ${!visibleFromEarthOnly ? 'active' : ''}`}
-                  onClick={() => setVisibleFromEarthOnly(false)}
-                  title="Show all catalog stars within range."
-                >All</button>
-              </div>
-            </div>
-
-            <div className="tab-section">
-              <div className="tab-section-title">🗺 Observer sky &amp; AR compass</div>
-              <div className="toggle-row">
-                <button
-                  className={`toggle-btn ${observerSkyOnly ? 'active' : ''}`}
-                  onClick={() => setObserverSkyOnly(true)}
-                  title="Show only stars above your horizon."
-                >Above horizon</button>
-                <button
-                  className={`toggle-btn ${!observerSkyOnly ? 'active' : ''}`}
-                  onClick={() => setObserverSkyOnly(false)}
-                  title="Show the full celestial sphere."
-                >Full sky</button>
-              </div>
-              {onToggleGyro && (
-                <div className="toggle-row" style={{ marginTop: '6px' }}>
-                  <button
-                    className={`toggle-btn ${gyroEnabled ? 'active' : ''}`}
-                    style={{ width: '100%' }}
-                    onClick={onToggleGyro}
-                    title="Steer the observer zenith using your mobile/tablet gyroscope sensor."
-                  >
-                    {gyroEnabled ? '🧭 AR Gyro Compass: Active' : '🧭 Enable AR Gyro Compass'}
-                  </button>
-                </div>
-              )}
-              <div className="control-help">{observerLocationLabel}</div>
-            </div>
-
-            <div className="tab-section">
-              <div className="tab-section-title">
-                Max distance · {Number(ly).toLocaleString()} ly
-              </div>
-              <input
-                type="range"
-                className="slider"
-                min={LOG_MIN} max={LOG_MAX} step={0.01}
-                value={distanceSliderUiValue}
-                style={sliderStyle(distanceSliderUiValue, LOG_MIN, LOG_MAX)}
-                title="Limit how far into space stars remain visible and selectable."
-                onChange={(e) => {
-                  const uiValue = Number(e.target.value);
-                  const actual = distanceSliderReversed
-                    ? LOG_MAX - (uiValue - LOG_MIN)
-                    : uiValue;
-                  setMaxDistPc(Math.pow(10, actual));
-                }}
-              />
-              <div className="slider-labels">
-                <span>{distanceSliderReversed ? '100k pc' : '3.3 ly'}</span>
-                <button className="reset-btn" onClick={() => setMaxDistPc(dataMaxDistPc)} title="Show full catalog distance range.">All</button>
-                <span>{distanceSliderReversed ? '3.3 ly' : '100k pc'}</span>
-              </div>
-              <div className="slider-labels">
-                <button
-                  className="reset-btn"
-                  onClick={() => setDistanceSliderReversed((prev) => !prev)}
-                  title="Reverse slider direction."
-                >
-                  {distanceSliderReversed ? 'Direction: Far → Near' : 'Direction: Near → Far'}
-                </button>
-              </div>
-            </div>
-
-            {colorMode === 'spectral' && (
-              <div className="tab-section">
-                <div className="tab-section-title">🌡 Temperature filter</div>
+            <details className="advanced-box">
+              <summary>Fine distance, visibility &amp; temperature</summary>
+              <div className="advanced-body">
                 <div className="toggle-row">
                   <button
-                    className={`toggle-btn ${temperatureFilterEnabled ? 'active' : ''}`}
-                    onClick={() => setTemperatureFilterEnabled(true)}
-                    title="Enable temperature-based star filtering."
-                  >On</button>
+                    type="button"
+                    className={`toggle-btn ${visibleFromEarthOnly ? 'active' : ''}`}
+                    aria-pressed={visibleFromEarthOnly}
+                    onClick={() => setVisibleFromEarthOnly(true)}
+                    title="Show stars generally visible to the naked eye (mag ≤ 6)."
+                  >Naked-eye</button>
                   <button
-                    className={`toggle-btn ${!temperatureFilterEnabled ? 'active' : ''}`}
-                    onClick={() => setTemperatureFilterEnabled(false)}
-                    title="Disable temperature filtering."
-                  >Off</button>
+                    type="button"
+                    className={`toggle-btn ${!visibleFromEarthOnly ? 'active' : ''}`}
+                    aria-pressed={!visibleFromEarthOnly}
+                    onClick={() => setVisibleFromEarthOnly(false)}
+                    title="Show all catalog stars within range."
+                  >All stars</button>
                 </div>
-                {temperatureFilterEnabled && (
+
+                <input
+                  type="range"
+                  className="slider"
+                  min={LOG_MIN} max={LOG_MAX} step={0.01}
+                  value={distanceSliderUiValue}
+                  aria-label="Maximum star distance"
+                  aria-valuetext={`${ly.toLocaleString()} light-years (${maxDistPc.toFixed(1)} parsecs)`}
+                  style={sliderStyle(distanceSliderUiValue, LOG_MIN, LOG_MAX)}
+                  title="Limit how far into space stars remain visible and selectable."
+                  onChange={(e) => {
+                    const uiValue = Number(e.target.value);
+                    const actual = distanceSliderReversed
+                      ? LOG_MAX - (uiValue - LOG_MIN)
+                      : uiValue;
+                    setMaxDistPc(Math.pow(10, actual));
+                  }}
+                />
+                <div className="slider-labels">
+                  <span>{distanceSliderReversed ? '100k pc' : '3.3 ly'}</span>
+                  <button type="button" className="reset-btn" onClick={() => setMaxDistPc(dataMaxDistPc)}>All</button>
+                  <button
+                    type="button"
+                    className="reset-btn"
+                    onClick={() => setDistanceSliderReversed((prev) => !prev)}
+                    title="Reverse slider direction."
+                  >
+                    {distanceSliderReversed ? 'Far → Near' : 'Near → Far'}
+                  </button>
+                </div>
+
+                {colorMode === 'spectral' ? (
                   <>
-                    <label className="mini-control">
-                      <span>Min</span>
-                      <input
-                        type="range"
-                        min={temperatureRange.min} max={temperatureRange.max} step={100}
-                        value={temperatureMinK}
-                        title="Set minimum stellar temperature."
-                        onChange={(e) => setTemperatureMinK(
-                          Math.max(temperatureRange.min, Math.min(Number(e.target.value), temperatureMaxK - 100))
-                        )}
-                      />
-                    </label>
-                    <label className="mini-control">
-                      <span>Max</span>
-                      <input
-                        type="range"
-                        min={temperatureRange.min} max={temperatureRange.max} step={100}
-                        value={temperatureMaxK}
-                        title="Set maximum stellar temperature."
-                        onChange={(e) => setTemperatureMaxK(
-                          Math.min(temperatureRange.max, Math.max(Number(e.target.value), temperatureMinK + 100))
-                        )}
-                      />
-                    </label>
-                    <div className="control-help">
-                      {Math.round(temperatureMinK).toLocaleString()} K – {Math.round(temperatureMaxK).toLocaleString()} K
+                    <div className="toggle-row" style={{ marginTop: '4px' }}>
+                      <button
+                        type="button"
+                        className={`toggle-btn ${temperatureFilterEnabled ? 'active' : ''}`}
+                        aria-pressed={temperatureFilterEnabled}
+                        onClick={() => setTemperatureFilterEnabled(true)}
+                      >Temp Filter On</button>
+                      <button
+                        type="button"
+                        className={`toggle-btn ${!temperatureFilterEnabled ? 'active' : ''}`}
+                        aria-pressed={!temperatureFilterEnabled}
+                        onClick={() => setTemperatureFilterEnabled(false)}
+                      >Off</button>
                     </div>
+                    {temperatureFilterEnabled && (
+                      <>
+                        <label className="mini-control">
+                          <span>Min</span>
+                          <input
+                            type="range"
+                            min={temperatureRange.min} max={temperatureRange.max} step={100}
+                            value={temperatureMinK}
+                            aria-label="Minimum stellar temperature"
+                            aria-valuetext={`${Math.round(temperatureMinK).toLocaleString()} Kelvin`}
+                            onChange={(e) => setTemperatureMinK(
+                              Math.max(temperatureRange.min, Math.min(Number(e.target.value), temperatureMaxK - 100))
+                            )}
+                          />
+                        </label>
+                        <label className="mini-control">
+                          <span>Max</span>
+                          <input
+                            type="range"
+                            min={temperatureRange.min} max={temperatureRange.max} step={100}
+                            value={temperatureMaxK}
+                            aria-label="Maximum stellar temperature"
+                            aria-valuetext={`${Math.round(temperatureMaxK).toLocaleString()} Kelvin`}
+                            onChange={(e) => setTemperatureMaxK(
+                              Math.min(temperatureRange.max, Math.max(Number(e.target.value), temperatureMinK + 100))
+                            )}
+                          />
+                        </label>
+                        <div className="control-help">
+                          {Math.round(temperatureMinK).toLocaleString()} K – {Math.round(temperatureMaxK).toLocaleString()} K
+                        </div>
+                      </>
+                    )}
                   </>
+                ) : (
+                  <div className="control-help">Switch to Spectral palette to filter by Kelvin temperature.</div>
                 )}
               </div>
-            )}
+            </details>
           </>
         )}
 
-        {/* ── Time ──────────────────────────────────────────────── */}
-        {activeTab === 'time' && (
+        {/* ── Tab 2: Time & Sky ────────────────────────────────────────────────── */}
+        {activeTab === 'timesky' && (
           <>
-            <div className="tab-panel-header">
-              <span className="tab-panel-title">Time travel</span>
-            </div>
-            <TabPrimer
-              icon="⏳"
-              title="Watch constellations drift"
-              subtitle="Use epoch presets or scrub the timeline to see proper-motion changes."
-            />
-            <div className="toggle-row">
-              <button className="toggle-btn" onClick={() => setTimeOffset(-10000)} title="Jump 10,000 years into the past.">−10k</button>
-              <button className="toggle-btn" onClick={() => setTimeOffset(0)} title="Return to present-day reference.">Now</button>
-              <button className="toggle-btn" onClick={() => setTimeOffset(10000)} title="Jump 10,000 years into the future.">+10k</button>
-            </div>
             <div className="tab-section">
               <div className="tab-section-title">
-                {timeYears >= 0 ? '+' : ''}{timeYears.toLocaleString()} yr from J2000
+                Epoch · {timeYears >= 0 ? '+' : ''}{timeYears.toLocaleString()} yr from J2000
+              </div>
+              <div className="toggle-row" style={{ marginBottom: '6px' }}>
+                <button type="button" className="toggle-btn" onClick={() => setTimeOffset(-10000)}>−10k</button>
+                <button type="button" className="toggle-btn" aria-pressed={timeYears === 0} onClick={() => setTimeOffset(0)}>Now</button>
+                <button type="button" className="toggle-btn" onClick={() => setTimeOffset(10000)}>+10k</button>
               </div>
               <input
                 type="range"
                 className="slider"
                 min={-50000} max={50000} step={100}
                 value={timeOffset}
+                aria-label="Time offset in years from J2000"
+                aria-valuetext={`${timeYears >= 0 ? '+' : ''}${timeYears.toLocaleString()} years from J2000`}
                 style={sliderStyle(timeOffset, -50000, 50000)}
-                title="Slide through time to apply proper motion."
-                onChange={e => setTimeOffset(Number(e.target.value))}
+                title="Slide through time to apply real proper-motion data."
+                onChange={(e) => setTimeOffset(Number(e.target.value))}
               />
               <div className="slider-labels">
                 <span>−50k yr</span>
-                <button className="reset-btn" onClick={() => setTimeOffset(0)} title="Reset to J2000 epoch.">J2000</button>
+                <button type="button" className="reset-btn" onClick={() => setTimeOffset(0)}>J2000</button>
                 <span>+50k yr</span>
               </div>
               <div className="control-help">
-                Shifts star positions using measured proper motion data.
+                Shifts stars using measured Hipparcos proper motion (µα, µδ).
               </div>
             </div>
+
+            <div className="tab-section">
+              <div className="tab-section-title">Observer sky &amp; AR compass</div>
+              <div className="toggle-row">
+                <button
+                  type="button"
+                  className={`toggle-btn ${!observerSkyOnly ? 'active' : ''}`}
+                  aria-pressed={!observerSkyOnly}
+                  onClick={() => setObserverSkyOnly(false)}
+                >Full sky</button>
+                <button
+                  type="button"
+                  className={`toggle-btn ${observerSkyOnly ? 'active' : ''}`}
+                  aria-pressed={observerSkyOnly}
+                  onClick={() => setObserverSkyOnly(true)}
+                >Above horizon</button>
+              </div>
+              {onToggleGyro && (
+                <button
+                  type="button"
+                  className={`toggle-btn ${gyroEnabled ? 'active' : ''}`}
+                  aria-pressed={gyroEnabled}
+                  style={{ width: '100%', marginTop: '6px' }}
+                  onClick={onToggleGyro}
+                  title="Steer the observer zenith using your mobile/tablet gyroscope sensor."
+                >
+                  {gyroEnabled ? '🧭 AR Gyro Compass: Active' : '🧭 Enable AR Gyro Compass'}
+                </button>
+              )}
+              <div className="control-help">{observerLocationLabel}</div>
+            </div>
+
             <div className="tab-section">
               <div className="tab-section-title">Animation</div>
               <button
+                type="button"
                 className={`toggle-btn ${!paused ? 'active' : ''}`}
+                aria-pressed={!paused}
                 style={{ width: '100%' }}
-                onClick={() => setPaused(p => !p)}
-                title={paused ? 'Resume subtle star shimmer animation.' : 'Pause star shimmer animation.'}
+                onClick={() => setPaused((p) => !p)}
               >
-                {paused ? '▶  Resume shimmer' : '⏸  Pause shimmer'}
+                {paused ? '▶ Resume sky animation' : '⏸ Pause sky animation'}
               </button>
             </div>
           </>
         )}
 
-        {/* ── Look ──────────────────────────────────────────────── */}
-        {activeTab === 'look' && (
+        {/* ── Tab 3: Overlays ──────────────────────────────────────────────────── */}
+        {activeTab === 'overlays' && (
           <>
-            <TabPrimer
-              icon="🪄"
-              title="Style the sky quickly"
-              subtitle="Toggle asterism guides and adjust glow/contrast for your preferred mood."
-            />
             <div className="tab-section">
-              <div className="tab-section-title">🔭 Asterism &amp; Exoplanet overlays</div>
-              <div className="toggle-row">
-                <button
-                  className={`toggle-btn ${showConstellations ? 'active' : ''}`}
-                  onClick={() => setShowConstellations(true)}
-                  title="Show generated asterism guide lines."
-                >Asterisms On</button>
-                <button
-                  className={`toggle-btn ${!showConstellations ? 'active' : ''}`}
-                  onClick={() => setShowConstellations(false)}
-                  title="Hide asterism guide lines."
-                >Asterisms Off</button>
-              </div>
-              <div className="toggle-row" style={{ marginTop: '6px' }}>
-                <button
-                  className={`toggle-btn ${showExoplanets ? 'active' : ''}`}
-                  onClick={() => setShowExoplanets?.(true)}
-                  title="Show confirmed exoplanet host rings and labels."
-                >🪐 Exoplanets On</button>
-                <button
-                  className={`toggle-btn ${!showExoplanets ? 'active' : ''}`}
-                  onClick={() => setShowExoplanets?.(false)}
-                  title="Hide exoplanet host rings."
-                >Exoplanets Off</button>
-              </div>
-              <div className="toggle-row" style={{ marginTop: '6px' }}>
-                <button
-                  className={`toggle-btn ${showNebulae ? 'active' : ''}`}
-                  onClick={() => setShowNebulae?.(true)}
-                  title="Show volumetric deep-sky nebula clouds."
-                >☁ Nebulae On</button>
-                <button
-                  className={`toggle-btn ${!showNebulae ? 'active' : ''}`}
-                  onClick={() => setShowNebulae?.(false)}
-                  title="Hide deep-sky nebula clouds."
-                >Nebulae Off</button>
-              </div>
-              <div className="toggle-row" style={{ marginTop: '6px' }}>
-                <button
-                  className={`toggle-btn ${showMeteors ? 'active' : ''}`}
-                  onClick={() => setShowMeteors?.(true)}
-                  title="Show live meteor shower streaks radiating across the sky dome."
-                >☄ Meteors On</button>
-                <button
-                  className={`toggle-btn ${!showMeteors ? 'active' : ''}`}
-                  onClick={() => setShowMeteors?.(false)}
-                  title="Hide meteor shower particles."
-                >Meteors Off</button>
-              </div>
-              {showMeteors && (
-                <div className="hem-chips" style={{ flexWrap: 'wrap', marginTop: '6px' }}>
-                  {METEOR_SHOWERS.map((shower) => (
-                    <button
-                      key={shower.id}
-                      className={`hem-chip${activeMeteorShowerId === shower.id ? ' active' : ''}`}
-                      onClick={() => setActiveMeteorShowerId?.(shower.id)}
-                      title={`${shower.name} · Peak ${shower.peak} · ZHR ${shower.zhr}`}
-                    >
-                      {shower.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="control-help">
-                Generated visual guides — not official IAU boundaries.
-              </div>
-            </div>
-            <div className="tab-section">
-              <div className="tab-section-title">🌍 Sky culture</div>
-              <select
-                className="search-input"
-                value={skyCulture}
-                onChange={(e) => onSelectSkyCulture?.(e.target.value)}
-                title="Switch star constellation tradition across cultures."
-              >
-                {SKY_CULTURES.map((culture) => (
-                  <option key={culture.id} value={culture.id}>
-                    {culture.label}
-                  </option>
-                ))}
-              </select>
-              <div className="control-help">{activeCulture.description}</div>
-            </div>
-            <div className="tab-section">
-              <div className="tab-section-title">🎛 Theme</div>
+              <div className="tab-section-title">Theme</div>
               <div className="theme-preset-grid">
                 {Object.values(THEME_PRESETS).map((preset) => (
                   <button
                     key={preset.id}
+                    type="button"
                     className={`toggle-btn ${appearance.themePreset === preset.id ? 'active' : ''}`}
+                    aria-pressed={appearance.themePreset === preset.id}
                     onClick={() => onSelectThemePreset(preset.id)}
                     title={`Apply ${preset.label} visual preset.`}
                   >
@@ -920,153 +837,71 @@ export default memo(function ControlPanel({
                 ))}
               </div>
             </div>
-            <div className="tab-section">
-              <label className="mini-control">
-                <span>Background</span>
-                <input type="color" value={appearance.backgroundColor}
-                  title="Choose scene background color."
-                  onChange={(e) => onSetAppearanceValue('backgroundColor', e.target.value)} />
-              </label>
-              <label className="mini-control">
-                <span>Brightness</span>
-                <input type="range" min={0.55} max={1.8} step={0.01}
-                  value={appearance.starIntensity}
-                  title="Adjust star brightness intensity."
-                  onChange={(e) => onSetAppearanceValue('starIntensity', Number(e.target.value))} />
-              </label>
-              <label className="mini-control">
-                <span>Shimmer</span>
-                <input type="range" min={0} max={1.5} step={0.01}
-                  value={appearance.shimmerIntensity}
-                  title="Adjust star shimmer amount."
-                  onChange={(e) => onSetAppearanceValue('shimmerIntensity', Number(e.target.value))} />
-              </label>
-              <label className="mini-control">
-                <span>Lines</span>
-                <input type="range" min={0.6} max={1.6} step={0.01}
-                  value={appearance.constellationOpacity}
-                  title="Adjust constellation line strength."
-                  onChange={(e) => onSetAppearanceValue('constellationOpacity', Number(e.target.value))} />
-              </label>
-              <label className="mini-control">
-                <span>Sun size</span>
-                <input type="range" min={0.4} max={1.2} step={0.01}
-                  value={appearance.sunScale}
-                  title="Adjust rendered sun size."
-                  onChange={(e) => onSetAppearanceValue('sunScale', Number(e.target.value))} />
-              </label>
-              <label className="mini-control">
-                <span>Sun glow</span>
-                <input type="range" min={0} max={1.6} step={0.01}
-                  value={appearance.sunOpacity}
-                  title="Adjust rendered sun glow strength."
-                  onChange={(e) => onSetAppearanceValue('sunOpacity', Number(e.target.value))} />
-              </label>
-              <label className="mini-control">
-                <span>Milky Way</span>
-                <input type="range" min={0} max={1.5} step={0.01}
-                  value={appearance.milkyWayOpacity ?? 0.72}
-                  title="Adjust procedural galactic plane, dust lanes, and bulge intensity."
-                  onChange={(e) => onSetAppearanceValue('milkyWayOpacity', Number(e.target.value))} />
-              </label>
-            </div>
-            <div className="tab-section">
-              <div className="tab-section-title">🎞 Filmic color grade</div>
-              <div className="toggle-row" style={{ marginBottom: '6px' }}>
-                <button
-                  className={`toggle-btn ${colorGradingEnabled ? 'active' : ''}`}
-                  onClick={() => setColorGradingEnabled?.(true)}
-                  title="Enable filmic tone mapping, contrast, saturation, and vignette."
-                >Grade On</button>
-                <button
-                  className={`toggle-btn ${!colorGradingEnabled ? 'active' : ''}`}
-                  onClick={() => setColorGradingEnabled?.(false)}
-                  title="Show bloom-only output without color grading."
-                >Raw Bloom</button>
-              </div>
-              {colorGradingEnabled && (
-                <select
-                  className="search-input"
-                  value={toneMappingMode}
-                  onChange={(e) => setToneMappingMode?.(e.target.value)}
-                  title="Choose filmic tone-mapping curve."
-                >
-                  <option value="auto">Tone map: Auto (by theme)</option>
-                  <option value="ACES_FILMIC">Tone map: ACES Filmic</option>
-                  <option value="AGX">Tone map: AgX</option>
-                  <option value="REINHARD2">Tone map: Reinhard 2</option>
-                </select>
-              )}
-            </div>
-            {onCapturePostcard && (
-              <div className="tab-section">
-                <button
-                  className="toggle-btn active"
-                  style={{ width: '100%' }}
-                  onClick={onCapturePostcard}
-                  title="Capture and download a high-res PNG postcard with sky metadata."
-                >
-                  📸 Capture Postcard PNG
-                </button>
-              </div>
-            )}
-          </>
-        )}
 
-        {/* ── Find ──────────────────────────────────────────────── */}
-        {activeTab === 'find' && (
-          <>
-            <TabPrimer
-              icon="🧩"
-              title="Find targets in seconds"
-              subtitle="Search stars, browse zodiac constellations, and pin official IAU patterns."
-            />
-            {/* ── Search ── */}
-            <div className="find-section">
-              <input
-                className="search-input"
-                type="text"
-                value={searchQuery}
-                placeholder="Search star or constellation…"
-                title="Search named stars, custom groups, and IAU constellations."
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-              {searchResults.length > 0 && (
-                <ul className="search-results">
-                  {searchResults.slice(0, 6).map((result) => (
-                    <li key={`${result.type}-${result.id}`}>
-                        <button
-                          className="search-result-btn"
-                          onClick={() => onSelectSearchResult(result)}
-                          title={`Select ${result.label}.`}
-                        >
-                        <span>{result.label}</span>
-                        <small>
-                          {result.type === 'star' ? '★ Star'
-                            : result.type === 'nebula' ? '☁ DSO'
-                            : result.type === 'iau-constellation' ? '⬡ Sky' : '◎ Group'}
-                        </small>
-                      </button>
-                    </li>
+            <div className="tab-section">
+              <div className="tab-section-title">Sky layers</div>
+              <div className="toggle-row">
+                <button
+                  type="button"
+                  className={`toggle-btn ${showConstellations ? 'active' : ''}`}
+                  aria-pressed={showConstellations}
+                  onClick={() => setShowConstellations((prev) => !prev)}
+                  title="Toggle generated bright-star asterism guides (not official IAU boundaries)."
+                >Asterisms</button>
+                <button
+                  type="button"
+                  className={`toggle-btn ${showExoplanets ? 'active' : ''}`}
+                  aria-pressed={showExoplanets}
+                  onClick={() => setShowExoplanets?.((prev) => !prev)}
+                  title="Toggle 3D orbital rings on confirmed exoplanet host stars."
+                >🪐 Planets</button>
+              </div>
+              <div className="toggle-row" style={{ marginTop: '4px' }}>
+                <button
+                  type="button"
+                  className={`toggle-btn ${showNebulae ? 'active' : ''}`}
+                  aria-pressed={showNebulae}
+                  onClick={() => setShowNebulae?.((prev) => !prev)}
+                  title="Toggle volumetric procedural nebulae and galaxies."
+                >☁ Nebulae</button>
+                <button
+                  type="button"
+                  className={`toggle-btn ${showMeteors ? 'active' : ''}`}
+                  aria-pressed={showMeteors}
+                  onClick={() => setShowMeteors?.((prev) => !prev)}
+                  title="Toggle live meteor shower radiant streaks."
+                >☄ Meteors</button>
+              </div>
+              {showMeteors && (
+                <div className="hem-chips" style={{ flexWrap: 'wrap', marginTop: '6px' }}>
+                  {METEOR_SHOWERS.map((shower) => (
+                    <button
+                      key={shower.id}
+                      type="button"
+                      className={`hem-chip${activeMeteorShowerId === shower.id ? ' active' : ''}`}
+                      aria-pressed={activeMeteorShowerId === shower.id}
+                      onClick={() => setActiveMeteorShowerId?.(shower.id)}
+                      title={`${shower.name} · Peak ${shower.peak} · ZHR ${shower.zhr}`}
+                    >
+                      {shower.name}
+                    </button>
                   ))}
-                </ul>
-              )}
-              {searchQuery.trim().length >= 2 && searchResults.length === 0 && (
-                <div className="notable-empty">No match in catalog.</div>
+                </div>
               )}
             </div>
 
-            {/* ── Sky Culture ── */}
-            <div className="find-section">
-              <div className="find-section-header">
-                <span className="find-section-title">🌍 Sky Culture</span>
+            <div className="tab-section">
+              <div className="find-section-header" style={{ marginBottom: '4px' }}>
+                <span className="tab-section-title" style={{ marginBottom: 0 }}>Sky culture</span>
                 <span className="find-count">{activeCulture.shortLabel}</span>
               </div>
               <div className="hem-chips" style={{ flexWrap: 'wrap' }}>
                 {SKY_CULTURES.map((culture) => (
                   <button
                     key={culture.id}
+                    type="button"
                     className={`hem-chip${skyCulture === culture.id ? ' active' : ''}`}
+                    aria-pressed={skyCulture === culture.id}
                     onClick={() => onSelectSkyCulture?.(culture.id)}
                     title={culture.description}
                   >
@@ -1074,20 +909,18 @@ export default memo(function ControlPanel({
                   </button>
                 ))}
               </div>
-              <div className="control-help" style={{ marginTop: '4px' }}>
-                {activeCulture.description}
-              </div>
+              <div className="control-help">{activeCulture.description}</div>
             </div>
 
-            {/* ── Zodiac ── */}
             {skyCulture === 'iau' && (
               <div className="find-section">
                 <div className="find-section-header">
                   <span className="find-section-title">♈ Zodiac Belt</span>
                   <button
+                    type="button"
                     className={`highlight-all-btn${highlightAllZodiac ? ' active' : ''}`}
+                    aria-pressed={highlightAllZodiac}
                     onClick={() => setHighlightAllZodiac(!highlightAllZodiac)}
-                    title="Highlight all zodiac constellation lines + ecliptic ring"
                   >
                     {highlightAllZodiac ? 'Ring on' : 'Show ring'}
                   </button>
@@ -1096,7 +929,9 @@ export default memo(function ControlPanel({
                   {ZODIAC_CONSTELLATIONS.map((c) => (
                     <button
                       key={c.id}
+                      type="button"
                       className={`zodiac-chip${selectedIauConstellation?.id === c.id ? ' active' : ''}`}
+                      aria-pressed={selectedIauConstellation?.id === c.id}
                       onClick={() => onSelectIauConstellation(c)}
                       title={c.name}
                     >
@@ -1108,26 +943,28 @@ export default memo(function ControlPanel({
               </div>
             )}
 
-            {/* ── All Constellations ── */}
             <div className="find-section">
               <div className="find-section-header">
                 <span className="find-section-title">
-                  ⬡ {skyCulture === 'iau' ? 'Constellations' : `${activeCulture.shortLabel} Asterisms`}
+                  {skyCulture === 'iau' ? 'Constellations' : `${activeCulture.shortLabel} Asterisms`}
                 </span>
-                <span className="find-count">{iauResults.length}</span>
+                <span className="find-count">{plural(iauResults.length, 'pattern')}</span>
               </div>
               <div className="hem-chips">
-                {[['all','All'],['north','N'],['south','S'],['equatorial','Eq']].map(([v,l]) => (
+                {[['all', 'All'], ['north', 'N'], ['south', 'S'], ['equatorial', 'Eq']].map(([v, l]) => (
                   <button
                     key={v}
+                    type="button"
                     className={`hem-chip${iauHemisphere === v ? ' active' : ''}`}
+                    aria-pressed={iauHemisphere === v}
                     onClick={() => setIauHemisphere(v)}
-                    title={`Filter to ${l === 'Eq' ? 'equatorial' : l === 'All' ? 'all hemispheres' : `${l === 'N' ? 'northern' : 'southern'} hemisphere`}.`}
                   >{l}</button>
                 ))}
                 {skyCulture === 'iau' && (
                   <button
+                    type="button"
                     className={`hem-chip zodiac-toggle${iauOnlyZodiac ? ' active' : ''}`}
+                    aria-pressed={iauOnlyZodiac}
                     onClick={() => setIauOnlyZodiac(!iauOnlyZodiac)}
                     title="Show only zodiac constellations."
                   >♈</button>
@@ -1136,10 +973,10 @@ export default memo(function ControlPanel({
               {skyCulture === 'iau' && (
                 <select
                   className="search-input"
+                  aria-label="Filter constellations by IAU family"
                   value={iauFamily}
                   onChange={(e) => setIauFamily(e.target.value)}
                   style={{ marginTop: '4px' }}
-                  title="Filter official constellations by IAU family."
                 >
                   <option value="all">All families</option>
                   {IAU_FAMILIES.map((f) => (
@@ -1150,20 +987,20 @@ export default memo(function ControlPanel({
               <input
                 className="search-input"
                 type="text"
+                aria-label="Filter constellations by name"
                 value={iauQuery}
                 placeholder="Filter by name…"
-                title="Filter official constellations by name or abbreviation."
                 onChange={(e) => setIauQuery(e.target.value)}
               />
               <ul className="search-results iau-result-list">
                 {iauResults.map((entry) => (
                   <li key={entry.id}>
                     <button
+                      type="button"
                       className={`search-result-btn${selectedIauConstellation?.id === entry.id ? ' active' : ''}`}
                       onClick={() => onSelectIauConstellation(entry)}
-                      title={`Highlight ${entry.name}.`}
                     >
-                      <span>
+                      <span dir="auto">
                         {entry.zodiac && <span className="zodiac-dot" />}
                         {entry.name}
                       </span>
@@ -1177,33 +1014,174 @@ export default memo(function ControlPanel({
               </ul>
             </div>
 
-            {/* ── Saved ── */}
-            <details className="control-group">
-              <summary className="control-label">
-                Saved · <small>{observationSummary.streakDays}d streak</small>
-              </summary>
-              <ul className="search-results">
-                {favoriteItems.slice(0, 5).map((result) => (
-                  <li key={`favorite-${result.type}-${result.id}`}>
-                    <button
-                      className="search-result-btn"
-                      onClick={() => onSelectSearchResult(result)}
-                      title={`Jump to saved target ${result.label}.`}
-                    >
-                      <span>{result.label}</span>
-                      <small>★ saved</small>
-                    </button>
-                  </li>
-                ))}
-                {favoriteItems.length === 0 && (
-                  <li className="notable-empty">No saved targets yet.</li>
+            {(exoplanetStars.length > 0 || DEEP_SKY_NEBULAE.length > 0) && (
+              <details className="advanced-box">
+                <summary>Exoplanet hosts &amp; deep-sky quick jumps</summary>
+                <div className="advanced-body">
+                  {exoplanetStars.length > 0 && (
+                    <ul className="notable-list">
+                      {exoplanetStars.slice(0, 5).map((star) => (
+                        <li key={`exo-${star.hip}`}>
+                          <button
+                            type="button"
+                            className={`notable-btn ${selectedStarIndex === star.idx ? 'active' : ''}`}
+                            onClick={() => {
+                              setShowExoplanets?.(true);
+                              onSelectHighlightedStar(star);
+                            }}
+                          >
+                            <span dir="auto">
+                              🪐 {star.host.systemName}
+                              {star.host.planets.some((p) => p.hz) ? ' · HZ' : ''}
+                            </span>
+                            <span>{star.host.planetCount}p · {(star.dist * 3.26156).toFixed(0)} ly</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <ul className="notable-list">
+                    {DEEP_SKY_NEBULAE.slice(0, 5).map((nebula) => (
+                      <li key={nebula.id}>
+                        <button
+                          type="button"
+                          className="notable-btn"
+                          onClick={() => onSelectNebula?.(nebula)}
+                        >
+                          <span dir="auto">☁ {nebula.catalogId} · {nebula.name}</span>
+                          <span>
+                            {nebula.distPc >= 10000
+                              ? `${(nebula.distPc * 3.26156 / 1e6).toFixed(1)}M ly`
+                              : `${Math.round(nebula.distPc * 3.26156).toLocaleString()} ly`}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </details>
+            )}
+
+            {onCapturePostcard && (
+              <button
+                type="button"
+                className="toggle-btn active"
+                style={{ width: '100%' }}
+                onClick={onCapturePostcard}
+                title="Capture and download a PNG postcard with sky metadata."
+              >
+                📸 Capture Postcard PNG
+              </button>
+            )}
+
+            <details className="advanced-box">
+              <summary>Visual tuning &amp; filmic color grade</summary>
+              <div className="advanced-body">
+                <label className="mini-control">
+                  <span>Background</span>
+                  <input
+                    type="color"
+                    aria-label="Scene background color"
+                    value={appearance.backgroundColor}
+                    onChange={(e) => onSetAppearanceValue('backgroundColor', e.target.value)}
+                  />
+                </label>
+                <label className="mini-control">
+                  <span>Brightness</span>
+                  <input
+                    type="range"
+                    aria-label="Star brightness"
+                    min={0.55} max={1.8} step={0.01}
+                    value={appearance.starIntensity}
+                    onChange={(e) => onSetAppearanceValue('starIntensity', Number(e.target.value))}
+                  />
+                </label>
+                <label className="mini-control">
+                  <span>Shimmer</span>
+                  <input
+                    type="range"
+                    aria-label="Star shimmer"
+                    min={0} max={1.5} step={0.01}
+                    value={appearance.shimmerIntensity}
+                    onChange={(e) => onSetAppearanceValue('shimmerIntensity', Number(e.target.value))}
+                  />
+                </label>
+                <label className="mini-control">
+                  <span>Lines</span>
+                  <input
+                    type="range"
+                    aria-label="Constellation line opacity"
+                    min={0.6} max={1.6} step={0.01}
+                    value={appearance.constellationOpacity}
+                    onChange={(e) => onSetAppearanceValue('constellationOpacity', Number(e.target.value))}
+                  />
+                </label>
+                <label className="mini-control">
+                  <span>Sun size</span>
+                  <input
+                    type="range"
+                    aria-label="Sun scale"
+                    min={0.4} max={1.2} step={0.01}
+                    value={appearance.sunScale}
+                    onChange={(e) => onSetAppearanceValue('sunScale', Number(e.target.value))}
+                  />
+                </label>
+                <label className="mini-control">
+                  <span>Sun glow</span>
+                  <input
+                    type="range"
+                    aria-label="Sun glow opacity"
+                    min={0} max={1.6} step={0.01}
+                    value={appearance.sunOpacity}
+                    onChange={(e) => onSetAppearanceValue('sunOpacity', Number(e.target.value))}
+                  />
+                </label>
+                <label className="mini-control">
+                  <span>Milky Way</span>
+                  <input
+                    type="range"
+                    aria-label="Milky Way opacity"
+                    min={0} max={1.5} step={0.01}
+                    value={appearance.milkyWayOpacity ?? 0.72}
+                    onChange={(e) => onSetAppearanceValue('milkyWayOpacity', Number(e.target.value))}
+                  />
+                </label>
+                <div className="toggle-row" style={{ marginTop: '4px' }}>
+                  <button
+                    type="button"
+                    className={`toggle-btn ${colorGradingEnabled ? 'active' : ''}`}
+                    aria-pressed={colorGradingEnabled}
+                    onClick={() => setColorGradingEnabled?.(true)}
+                  >Grade On</button>
+                  <button
+                    type="button"
+                    className={`toggle-btn ${!colorGradingEnabled ? 'active' : ''}`}
+                    aria-pressed={!colorGradingEnabled}
+                    onClick={() => setColorGradingEnabled?.(false)}
+                  >Raw Bloom</button>
+                </div>
+                {colorGradingEnabled && (
+                  <select
+                    className="search-input"
+                    aria-label="Filmic tone-mapping curve"
+                    value={toneMappingMode}
+                    onChange={(e) => setToneMappingMode?.(e.target.value)}
+                  >
+                    <option value="auto">Tone map: Auto (by theme)</option>
+                    <option value="ACES_FILMIC">Tone map: ACES Filmic</option>
+                    <option value="AGX">Tone map: AgX</option>
+                    <option value="REINHARD2">Tone map: Reinhard 2</option>
+                  </select>
                 )}
-              </ul>
+              </div>
             </details>
           </>
         )}
-
       </div>
-    </div>
+
+      <div className="panel-attribution">
+        Data: HYG v3.8 (CC BY-SA) · IAU lines: d3-celestial (MIT)
+      </div>
+    </aside>
   );
 });

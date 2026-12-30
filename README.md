@@ -151,3 +151,11 @@ Each star is **11 × float32LE**:
 - Shader uniforms (`uTime`, `uMorph`, `uMaxDistPc`, etc.) are memoized and updated in `useFrame` without recreating uniform objects on React renders
 - Dynamic constellation and IAU line buffers use dirty-check keys so `BufferAttribute` uploads only occur when morph, time offset, or filter inputs change
 - Target: **~83 k stars at 60 fps** on a mid-range GPU
+
+---
+
+## Data Attribution & Licenses
+
+- **HYG v3.8 Star Catalog** (`public/stars.bin`, `public/stars-names.json`) — Created by David Nash ([Astronexus](https://www.astronexus.com/hyg)), licensed under [Creative Commons Attribution-ShareAlike (CC BY-SA)](https://creativecommons.org/licenses/by-sa/4.0/).
+- **IAU Constellation Lines** (`src/iauConstellationLines.js`) — Derived from [d3-celestial](https://github.com/ofrohn/d3-celestial) (MIT License).
+- **Exoplanet Host Data** (`src/exoplanets.js`) — Curated from NASA Exoplanet Archive public records.

@@ -1,15 +1,16 @@
 import { memo } from 'react';
 import { getExoplanetHostByHip } from './exoplanets';
-import { computeStarPairDistancePc } from './utils';
+import {
+  computeStarPairDistancePc,
+  estimateTemperatureK,
+  estimateRadiusRelativeToSun,
+  travelYearsAtSpeed,
+  formatTravelDuration,
+} from './utils';
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(1, value));
-}
-
-function travelYearsAtSpeed(distanceLy, speedKmS) {
-  const speedLySec = speedKmS * 1.05700083e-8;
-  return speedLySec > 0 ? (distanceLy / speedLySec) / (365.25 * 86400) : Infinity;
 }
 
 function spectralClass(ci) {
@@ -21,24 +22,12 @@ function spectralClass(ci) {
   return 'M';
 }
 
-function estimateTemperatureK(ci) {
-  if (!Number.isFinite(ci)) return null;
-  const t1 = 0.92 * ci + 1.7;
-  const t2 = 0.92 * ci + 0.62;
-  if (t1 <= 0 || t2 <= 0) return null;
-  return 4600 * ((1 / t1) + (1 / t2));
-}
-
-function estimateRadiusRelativeToSun(star) {
-  const temp = estimateTemperatureK(star.ci);
-  if (!temp || !Number.isFinite(temp)) return null;
-  const absMag = star.mag - 5 * (Math.log10(Math.max(star.dist, 0.001)) - 1);
-  const luminosity = Math.pow(10, (4.83 - absMag) / 2.5);
-  if (!Number.isFinite(luminosity) || luminosity <= 0) return null;
-  const tempRatio = temp / 5772;
-  if (!Number.isFinite(tempRatio) || tempRatio <= 0) return null;
-  const radiusSun = Math.sqrt(luminosity) * tempRatio * tempRatio;
-  return Number.isFinite(radiusSun) && radiusSun > 0 ? radiusSun : null;
+function describeDistanceBand(distPc) {
+  if (!Number.isFinite(distPc)) return 'Unknown';
+  if (distPc < 15) return 'Solar neighborhood';
+  if (distPc < 100) return 'Local region';
+  if (distPc < 500) return 'Orion Arm';
+  return 'Deep galactic';
 }
 
 export const StarTooltip = memo(function StarTooltip({
@@ -64,12 +53,13 @@ export const StarTooltip = memo(function StarTooltip({
   const temp = estimateTemperatureK(star.ci);
   const pmTotal = Math.hypot(star.pmra, star.pmdec);
   const approxRadiusRsun = estimateRadiusRelativeToSun(star);
-  const earthTechYears = travelYearsAtSpeed(distanceLy, 17);
+  const voyagerYears = travelYearsAtSpeed(distanceLy, 17);
   const parkerYears = travelYearsAtSpeed(distanceLy, 176);
   const scaleRatio = Math.max(0.24, Math.min(2.15, Math.pow(approxRadiusRsun ?? 1, 0.28)));
   const brightnessMeter = clamp01((8 - star.mag) / 10);
   const temperatureMeter = clamp01(((temp ?? 5500) - 2500) / 9500);
   const distanceMeter = clamp01(Math.log10(star.dist + 1) / 5);
+  const distanceBand = describeDistanceBand(star.dist);
   const exoplanetHost = getExoplanetHostByHip(star.hip);
   const isCurrentAnchor = anchorStar != null && anchorStar.idx === star.idx;
   const pairDistPc = (anchorStar && !isCurrentAnchor)
@@ -80,11 +70,13 @@ export const StarTooltip = memo(function StarTooltip({
   return (
     <div
       className="star-tooltip"
+      role="region"
+      aria-label={`Star details for ${tooltipName}`}
       style={accentColor ? { '--tooltip-accent': accentColor } : undefined}
     >
       <div className="tooltip-header">
         <div className="tooltip-name-row">
-          <div className="tooltip-name">{tooltipName}</div>
+          <div className="tooltip-name" dir="auto">{tooltipName}</div>
           <div className="tooltip-header-actions">
             {star.hip > 0 && <div className="tooltip-id">HIP {star.hip}</div>}
             {exoplanetHost && (
@@ -152,8 +144,8 @@ export const StarTooltip = memo(function StarTooltip({
           <small>RA {star.pmra.toFixed(2)}, Dec {star.pmdec.toFixed(2)}</small>
         </div>
         <div className="tooltip-stat-card">
-          <span>Distance depth</span>
-          <strong>{distanceMeter.toFixed(0)}%</strong>
+          <span>Distance band</span>
+          <strong>{distanceBand}</strong>
           <div className="tooltip-meter">
             <div className="meter" style={{ width: `${distanceMeter * 100}%` }} />
           </div>
@@ -177,29 +169,29 @@ export const StarTooltip = memo(function StarTooltip({
         </div>
       )}
 
-      {(earthTechYears < 1e7 || approxRadiusRsun) && (
+      {(Number.isFinite(voyagerYears) || approxRadiusRsun) && (
         <details className="tooltip-expandable">
           <summary>Context &amp; scale</summary>
           <div className="tooltip-context">
-            {earthTechYears < 1e7 && (
+            {Number.isFinite(voyagerYears) && voyagerYears > 0 && (
               <div className="context-item">
-                <span>Travel time (current tech)</span>
-                <strong>{Math.round(earthTechYears).toLocaleString()} years</strong>
-                <small>at ~17 km/s (Parker Solar Probe speed)</small>
+                <span>Travel time (Voyager 1)</span>
+                <strong>{formatTravelDuration(voyagerYears)}</strong>
+                <small>at ~17 km/s (interstellar probe)</small>
               </div>
             )}
-            {earthTechYears < 1e6 && (
+            {Number.isFinite(parkerYears) && parkerYears > 0 && (
               <div className="context-item">
-                <span>Travel time (sci-fi fast)</span>
-                <strong>{Math.round(parkerYears).toLocaleString()} years</strong>
-                <small>at ~176 km/s (1000× faster)</small>
+                <span>Travel time (Parker Probe)</span>
+                <strong>{formatTravelDuration(parkerYears)}</strong>
+                <small>at ~176 km/s (~10× faster, perihelion)</small>
               </div>
             )}
             {approxRadiusRsun && (
               <div className="context-item">
                 <span>Radius</span>
                 <strong>{approxRadiusRsun.toFixed(2)}× Sun</strong>
-                <small>Estimated from luminosity &amp; temp.</small>
+                <small>Estimated from visual mag &amp; temp.</small>
               </div>
             )}
             <div className="size-compare">

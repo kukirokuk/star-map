@@ -15,10 +15,10 @@ export function ConstellationTooltip({
   const maxDistance = distancesLy.length ? Math.max(...distancesLy) : null;
 
   return (
-    <div className="star-tooltip">
+    <div className="star-tooltip" role="region" aria-label={`Constellation details for ${constellation.label}`}>
       <div className="tooltip-header">
         <div className="tooltip-name-row">
-          <div className="tooltip-name">{constellation.label}</div>
+          <div className="tooltip-name" dir="auto">{constellation.label}</div>
           <div className="tooltip-header-actions">
             <div className="tooltip-id">{mode === 'hovered' ? 'Hovered asterism' : 'Selected constellation'}</div>
             {onToggleFavorite && (
@@ -81,10 +81,10 @@ export function IauConstellationTooltip({ constellation, onOpenWiki, onClearFocu
   if (!constellation) return null;
   const isCultural = Boolean(constellation.cultureLabel || constellation.meaning);
   return (
-    <div className="star-tooltip iau-tooltip">
+    <div className="star-tooltip iau-tooltip" role="region" aria-label={`Sky pattern details for ${constellation.name}`}>
       <div className="tooltip-header">
         <div className="tooltip-name-row">
-          <div className="tooltip-name">
+          <div className="tooltip-name" dir="auto">
             {constellation.name}
             {constellation.nativeName ? ` · ${constellation.nativeName}` : ''}
           </div>
@@ -153,13 +153,13 @@ export function IauConstellationTooltip({ constellation, onOpenWiki, onClearFocu
 export function WikiPreview({ preview, onClose, onOpenExternal }) {
   if (!preview) return null;
   return (
-    <aside className="wiki-preview">
+    <aside className="wiki-preview" role="region" aria-label={`Wikipedia preview for ${preview.title || 'selected target'}`}>
       <div className="wiki-preview-header">
         <div>
           <strong>{preview.title || 'Wikipedia preview'}</strong>
           {preview.url && <div className="wiki-preview-url">{preview.url}</div>}
         </div>
-        <button className="tooltip-action-btn" onClick={onClose}>Close</button>
+        <button className="tooltip-action-btn" aria-label="Close Wikipedia preview" onClick={onClose}>Close</button>
       </div>
       <div className="wiki-preview-body">
         {preview.loading && <p>Loading preview…</p>}

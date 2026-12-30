@@ -13,6 +13,12 @@ import {
   buildEndpointIndices,
   computeStarHrPosition,
   computeStarPairDistancePc,
+  estimateTemperatureK,
+  estimateRadiusRelativeToSun,
+  travelYearsAtSpeed,
+  formatTravelDuration,
+  computePostcardDimensions,
+  capturePostcardPng,
 } from '../src/utils.js';
 import {
   EXOPLANET_HOSTS_BY_HIP,
@@ -202,4 +208,133 @@ test('Deep-Sky Nebulae, Meteor Showers, and Color Grade Profiles', () => {
     assert.ok(Number.isFinite(profile.bloomIntensity));
     assert.ok(Number.isFinite(profile.vignetteDarkness));
   }
+});
+
+test('Astrophysics travel times, Stefan-Boltzmann radius, and duration formatting', () => {
+  const proximaVoyager = travelYearsAtSpeed(4.24, 17);
+  const proximaParker = travelYearsAtSpeed(4.24, 176);
+  const siriusVoyager = travelYearsAtSpeed(8.6, 17);
+
+  assert.ok(proximaVoyager > 74000 && proximaVoyager < 75500, `Expected ~74,772 yr, got ${proximaVoyager}`);
+  assert.ok(proximaParker > 7100 && proximaParker < 7350, `Expected ~7,222 yr, got ${proximaParker}`);
+  assert.ok(siriusVoyager > 151000 && siriusVoyager < 152500, `Expected ~151,660 yr, got ${siriusVoyager}`);
+  assert.equal(travelYearsAtSpeed(10, 0), Infinity);
+
+  assert.equal(formatTravelDuration(420.3), '420 yr');
+  assert.equal(formatTravelDuration(7222), '7.2k yr');
+  assert.equal(formatTravelDuration(74772), '75k yr');
+  assert.equal(formatTravelDuration(9660000), '9.66M yr');
+  assert.equal(formatTravelDuration(1234000000), '1.23B yr');
+
+  assert.ok(Math.abs(estimateTemperatureK(0.65) - 5770) < 120);
+  const rSun = estimateRadiusRelativeToSun({ ci: 0.65, mag: 4.83, dist: 10 });
+  const rSirius = estimateRadiusRelativeToSun({ ci: 0.0, mag: -1.46, dist: 2.64 });
+  const rBetelgeuse = estimateRadiusRelativeToSun({ ci: 1.5, mag: 0.45, dist: 152.7 });
+  assert.ok(rSun > 0.9 && rSun < 1.1, `Sun radius expected ~1.0, got ${rSun}`);
+  assert.ok(rSirius > 1.3 && rSirius < 1.85, `Sirius radius expected ~1.55, got ${rSirius}`);
+  assert.ok(rBetelgeuse > 200, `Betelgeuse radius expected >200, got ${rBetelgeuse}`);
+});
+
+test('Postcard aspect-ratio scaling and dynamic metadata rendering', () => {
+  const cases = [
+    [780, 1688],
+    [1920, 1080],
+    [640, 400],
+  ];
+  for (const [w, h] of cases) {
+    const out = computePostcardDimensions(w, h);
+    const inRatio = w / h;
+    const outRatio = out.width / out.height;
+    assert.ok(Math.abs(outRatio / inRatio - 1) < 0.01, `Aspect ratio distorted for ${w}x${h}`);
+    assert.ok(Math.max(out.width, out.height) >= 1200);
+  }
+
+  const drawnTexts = [];
+  const prevDocument = globalThis.document;
+  globalThis.document = {
+    querySelector: () => null,
+    createElement: (tag) => {
+      if (tag === 'canvas') {
+        return {
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            fillStyle: '',
+            strokeStyle: '',
+            lineWidth: 1,
+            font: '',
+            textBaseline: '',
+            textAlign: '',
+            fillRect: () => {},
+            drawImage: () => {},
+            createLinearGradient: () => ({ addColorStop: () => {} }),
+            beginPath: () => {},
+            moveTo: () => {},
+            lineTo: () => {},
+            stroke: () => {},
+            fillText: (text) => drawnTexts.push(text),
+          }),
+          toDataURL: () => 'data:image/png;base64,stub',
+        };
+      }
+      return { download: '', href: '', click: () => {} };
+    },
+    body: {
+      appendChild: () => {},
+      removeChild: () => {},
+    },
+  };
+
+  try {
+    const ok = capturePostcardPng({
+      canvas: { width: 1280, height: 800 },
+      title: 'Sirius',
+      subtitle: '3D Space Mode · Spectral · HYG v3.8 (CC BY-SA)',
+      metaLeft: '83,479 stars · 326,156 ly',
+      metaRight: 'J2000.0',
+      backgroundColor: '#000008',
+      isNightVision: false,
+    });
+    assert.equal(ok, true);
+    assert.ok(drawnTexts.some((t) => t.includes('Sirius')));
+    assert.ok(drawnTexts.some((t) => t.includes('3D Space Mode')));
+    assert.ok(drawnTexts.some((t) => t.includes('83,479 stars')));
+    assert.ok(drawnTexts.some((t) => t.includes('J2000.0')));
+  } finally {
+    globalThis.document = prevDocument;
+  }
+});
+
+test('Phase 2 accessibility and reduced-motion contracts', () => {
+  const cp = fs.readFileSync(new URL('../src/ControlPanel.jsx', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+
+  assert.ok(cp.includes('role="tablist"'));
+  assert.ok(cp.includes('role="tab"'));
+  assert.ok(cp.includes('role="tabpanel"'));
+  assert.ok(cp.includes('aria-selected={activeTab === tab.id}'));
+  assert.ok(cp.includes('aria-pressed='));
+  assert.ok(cp.includes('aria-valuetext='));
+
+  assert.ok(css.includes('.slider:focus-visible'));
+  assert.ok(css.includes('@media (prefers-reduced-motion: reduce)'));
+
+  assert.ok(app.includes('aria-expanded={!panelCollapsed}'));
+  assert.ok(app.includes("event.key !== 'Escape'"));
+  assert.ok(app.includes('prefers-reduced-motion: reduce'));
+});
+
+test('Phase 4 Maeda SHE 3-tab panel, skin tokens, and CSS transition cleanup', () => {
+  const cp = fs.readFileSync(new URL('../src/ControlPanel.jsx', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+
+  assert.equal((css.match(/transition:\s*all\b/g) || []).length, 0, 'No transition: all declarations should remain');
+  assert.ok(css.includes('--panel-bg:') && css.includes('[data-layout="dock"]'));
+  assert.ok(cp.includes("id: 'explore'") && cp.includes("id: 'timesky'") && cp.includes("id: 'overlays'"));
+  assert.ok(!cp.includes("id: 'universal'") && !cp.includes("id: 'filter'"));
+  assert.ok(cp.includes('active-filter-chip'));
+  assert.ok(cp.includes('details className="advanced-box"'));
+  assert.ok(html.includes('Cormorant+Garamond') && html.includes('Plus+Jakarta+Sans') && html.includes('JetBrains+Mono'));
 });

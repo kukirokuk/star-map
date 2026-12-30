@@ -177,6 +177,7 @@ const StarScene = memo(function StarScene({
   warpTrigger,
   anchorStarIndex,
   paused,
+  reducedMotion,
   handleCameraInteractionChange,
   handleCameraPoseChange,
   requestedCameraPose,
@@ -246,7 +247,7 @@ const StarScene = memo(function StarScene({
         viewMorph={viewMorph}
         hrDiagramMode={hrDiagramMode}
         isNightVision={isNightVision}
-        paused={paused}
+        paused={paused || reducedMotion}
       />
       <DeepSkyNebulae
         showNebulae={showNebulae}
@@ -257,11 +258,11 @@ const StarScene = memo(function StarScene({
         observerSkyOnly={observerSkyOnly}
         observerDirection={observerDirection}
         isNightVision={isNightVision}
-        paused={paused}
+        paused={paused || reducedMotion}
         onSelectNebula={onSelectNebula}
       />
       <BurningSun
-        paused={paused}
+        paused={paused || reducedMotion}
         sunScale={sunScale}
         sunOpacity={hrDiagramMode ? 0 : sunOpacity}
         starIntensity={starIntensity}
@@ -272,12 +273,13 @@ const StarScene = memo(function StarScene({
         viewMorph={viewMorph}
         hrDiagramMode={hrDiagramMode}
         isNightVision={isNightVision}
-        paused={paused}
+        paused={paused || reducedMotion}
       />
       <WarpStreaks
         warpTrigger={warpTrigger}
         timeOffset={timeOffset}
         isNightVision={isNightVision}
+        reducedMotion={reducedMotion}
       />
 
       {data && (
@@ -306,10 +308,10 @@ const StarScene = memo(function StarScene({
           onSelectConstellation={handleSelectConstellation}
           onHoverConstellation={handleHoverConstellation}
           paused={paused}
-          shimmerIntensity={shimmerIntensity}
+          shimmerIntensity={reducedMotion ? 0 : shimmerIntensity}
           starIntensity={starIntensity}
           constellationOpacity={constellationOpacity}
-          temperatureFilterEnabled={temperatureFilterEnabled}
+          temperatureFilterEnabled={colorMode === 'spectral' && temperatureFilterEnabled}
           temperatureMinK={temperatureMinK}
           temperatureMaxK={temperatureMaxK}
           iauAllLineBuffer={iauAllLineBuffer}
@@ -415,6 +417,14 @@ export default function App() {
   );
   const [constellationOffscreen, setConstellationOffscreen] = useState(null);
   const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [panelLayout, setPanelLayout] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('star-map-layout-v1');
+      return saved === 'dock' ? 'dock' : 'sidebar';
+    } catch {
+      return 'sidebar';
+    }
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [iauQuery, setIauQuery] = useState('');
   const [iauHemisphere, setIauHemisphere] = useState('all');
@@ -462,7 +472,14 @@ export default function App() {
     source: 'fallback',
     label: 'Location unavailable, using equator fallback.',
   });
-  const [paused, setPaused] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() => (
+    typeof window !== 'undefined'
+    && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  ));
+  const [paused, setPaused] = useState(() => (
+    typeof window !== 'undefined'
+    && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  ));
   const [isCameraInteracting, setIsCameraInteracting] = useState(false);
   const shouldPersistAppearanceRef = useRef(!presetSettings.appearance);
   const [appearance, setAppearance] = useState(() => {
@@ -590,6 +607,14 @@ export default function App() {
   useEffect(() => {
     window.localStorage.setItem('star-map-favorites-v1', JSON.stringify(favorites));
   }, [favorites]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('star-map-layout-v1', panelLayout);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [panelLayout]);
 
   useEffect(() => {
     window.localStorage.setItem('star-map-observation-log-v1', JSON.stringify(observationLog));
@@ -1478,9 +1503,25 @@ export default function App() {
       ? `Using ${observerLocation.label} for current visible sky.`
       : observerLocation.label;
 
-  const handleCapturePostcard = useCallback(() => {
+  const isNightVision = appearance.themePreset === 'nightvision';
+
+  const handleSetColorMode = useCallback((nextMode) => {
+    setColorMode(nextMode);
+    if (nextMode !== 'spectral' && temperatureFilterEnabled) {
+      setTemperatureFilterEnabled(false);
+      showToast('Temperature filter cleared in Distance mode');
+    }
+  }, [showToast, temperatureFilterEnabled]);
+
+  const handleCapturePostcard = useCallback(async () => {
     const glCanvas = document.querySelector('.app canvas');
     if (!glCanvas) return;
+    if (document.fonts?.ready) {
+      await Promise.race([
+        document.fonts.ready,
+        new Promise((resolve) => window.setTimeout(resolve, 400)),
+      ]);
+    }
     const focusName = activeStar?.name
       || selectedConstellation?.label
       || selectedIauConstellation?.name
@@ -1494,12 +1535,14 @@ export default function App() {
           : `Hybrid Morph (${Math.round(viewMorph * 100)}%)`;
     const yr = Math.round(timeOffset);
     const epochLabel = yr === 0 ? 'J2000.0' : `J2000 ${yr > 0 ? '+' : ''}${yr.toLocaleString()} yr`;
-    const ok = capturePostcardPng(glCanvas, {
-      targetLabel: focusName,
-      modeLabel: `${modeLabel} · ${colorMode === 'spectral' ? 'Spectral' : 'Distance'} Palette`,
-      epochLabel,
-      visibleCount: visibleStarCount,
-      maxDistLy: Math.round(clampedMaxDistPc * 3.26156),
+    const ok = capturePostcardPng({
+      canvas: glCanvas,
+      title: focusName,
+      subtitle: `${modeLabel} · ${colorMode === 'spectral' ? 'Spectral' : 'Distance'} · HYG v3.8 (CC BY-SA)`,
+      metaLeft: `${visibleStarCount.toLocaleString()} stars · ${Math.round(clampedMaxDistPc * 3.26156).toLocaleString()} ly`,
+      metaRight: epochLabel,
+      backgroundColor: appearance.backgroundColor,
+      isNightVision,
     });
     if (ok) {
       showToast('📸 Postcard PNG downloaded!');
@@ -1507,9 +1550,11 @@ export default function App() {
   }, [
     activeStar,
     anchorStar,
+    appearance.backgroundColor,
     clampedMaxDistPc,
     colorMode,
     hrDiagramMode,
+    isNightVision,
     selectedConstellation,
     selectedIauConstellation,
     showToast,
@@ -1518,14 +1563,39 @@ export default function App() {
     visibleStarCount,
   ]);
 
-  const isNightVision = appearance.themePreset === 'nightvision';
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    function handleChange(event) {
+      setPrefersReducedMotion(event.matches);
+    }
+    mq.addEventListener?.('change', handleChange);
+    return () => {
+      mq.removeEventListener?.('change', handleChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    function handleKeyDown(event) {
+      if (event.key !== 'Escape') return;
+      if (wikiPreview) {
+        setWikiPreview(null);
+      } else if (selectedStar || selectedConstellationId || selectedIauConstellationId || hoveredStar) {
+        handleClearFocus();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleClearFocus, hoveredStar, selectedConstellationId, selectedIauConstellationId, selectedStar, wikiPreview]);
 
   return (
-    <div className={`app${isNightVision ? ' night-vision-mode' : ''}`}>
+    <div className={`app${isNightVision ? ' night-vision-mode' : ''}`} data-layout={panelLayout}>
       {!data && webglStatus.supported && <LoadingScreen />}
 
       <button
         className={`panel-toggle-btn ${panelCollapsed ? 'collapsed' : 'expanded'}`}
+        aria-expanded={!panelCollapsed}
+        aria-controls="stellar-control-panel"
         onClick={() => setPanelCollapsed((prev) => !prev)}
       >
         {panelCollapsed ? 'Show Panel' : 'Hide Panel'}
@@ -1573,6 +1643,7 @@ export default function App() {
           warpTrigger={warpTrigger}
           anchorStarIndex={anchorStar?.idx ?? null}
           paused={paused}
+          reducedMotion={prefersReducedMotion}
           handleCameraInteractionChange={handleCameraInteractionChange}
           handleCameraPoseChange={handleCameraPoseChange}
           requestedCameraPose={requestedCameraPose}
@@ -1607,7 +1678,7 @@ export default function App() {
           colorGradingEnabled={colorGradingEnabled}
           toneMappingMode={toneMappingMode}
           themePreset={appearance.themePreset}
-          temperatureFilterEnabled={temperatureFilterEnabled}
+          temperatureFilterEnabled={colorMode === 'spectral' && temperatureFilterEnabled}
           temperatureMinK={temperatureMinK}
           temperatureMaxK={temperatureMaxK}
           iauAllLineBuffer={iauAllLineBuffer}
@@ -1626,7 +1697,7 @@ export default function App() {
 
       {data && webglStatus.supported && !panelCollapsed && (
         <ControlPanel
-          colorMode={colorMode} setColorMode={setColorMode}
+          colorMode={colorMode} setColorMode={handleSetColorMode}
           viewMorph={viewMorph} setViewMorph={setViewMorph}
           visibleFromEarthOnly={visibleFromEarthOnly}
           setVisibleFromEarthOnly={setVisibleFromEarthOnly}
@@ -1696,6 +1767,8 @@ export default function App() {
           setColorGradingEnabled={setColorGradingEnabled}
           toneMappingMode={toneMappingMode}
           setToneMappingMode={setToneMappingMode}
+          panelLayout={panelLayout}
+          setPanelLayout={setPanelLayout}
         />
       )}
 

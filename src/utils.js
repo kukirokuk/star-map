@@ -203,20 +203,75 @@ export function computeStarPairDistancePc(starA, starB) {
   return Math.hypot(ax - bx, ay - by, az - bz);
 }
 
+// ─── Stellar Physics Estimates (Single Source of Truth) ─────────────────────
+const SPEED_OF_LIGHT_KM_S = 299792.458;
+
+export function estimateTemperatureK(ci) {
+  if (!Number.isFinite(ci)) return null;
+  const t1 = 0.92 * ci + 1.7;
+  const t2 = 0.92 * ci + 0.62;
+  if (t1 <= 0 || t2 <= 0) return null;
+  return 4600 * ((1 / t1) + (1 / t2));
+}
+
+export function travelYearsAtSpeed(distanceLy, speedKmS) {
+  if (!Number.isFinite(distanceLy) || distanceLy < 0) return Infinity;
+  if (!Number.isFinite(speedKmS) || speedKmS <= 0) return Infinity;
+  return distanceLy * (SPEED_OF_LIGHT_KM_S / speedKmS);
+}
+
+export function formatTravelDuration(years) {
+  if (!Number.isFinite(years) || years < 0) return '—';
+  if (years < 1000) return `${Math.round(years)} yr`;
+  if (years < 1e6) return `${(years / 1e3).toFixed(years < 1e4 ? 1 : 0)}k yr`;
+  if (years < 1e9) return `${(years / 1e6).toFixed(years < 1e7 ? 2 : 1)}M yr`;
+  return `${(years / 1e9).toFixed(2)}B yr`;
+}
+
+// Stefan-Boltzmann law: L / L_sun = (R / R_sun)^2 * (T / T_sun)^4
+// => R / R_sun = sqrt(L / L_sun) / (T / T_sun)^2
+export function estimateRadiusRelativeToSun(star) {
+  if (!star) return null;
+  const temp = estimateTemperatureK(star.ci);
+  if (!temp || !Number.isFinite(temp)) return null;
+  const absMag = star.mag - 5 * (Math.log10(Math.max(star.dist, 0.001)) - 1);
+  const luminosity = Math.pow(10, (4.83 - absMag) / 2.5);
+  if (!Number.isFinite(luminosity) || luminosity <= 0) return null;
+  const tempRatio = temp / 5772;
+  if (!Number.isFinite(tempRatio) || tempRatio <= 0) return null;
+  const radiusSun = Math.sqrt(luminosity) / (tempRatio * tempRatio);
+  return Number.isFinite(radiusSun) && radiusSun > 0 ? radiusSun : null;
+}
+
+export function computePostcardDimensions(srcW, srcH) {
+  const safeW = Number.isFinite(srcW) && srcW > 0 ? srcW : 1600;
+  const safeH = Number.isFinite(srcH) && srcH > 0 ? srcH : 1000;
+  const minScale = Math.max(1, 1200 / Math.max(safeW, safeH));
+  return {
+    width: Math.round(safeW * minScale),
+    height: Math.round(safeH * minScale),
+  };
+}
+
 // ─── Cinematic Postcard Snapshot Export ─────────────────────────────────────
-export function capturePostcardPng({
-  title = 'Stellar Atlas',
-  subtitle = 'HYG v3.8 Deep Sky Survey',
-  metaLeft = '',
-  metaRight = '',
-  backgroundColor = '#000008',
-  isNightVision = false,
-} = {}) {
-  const glCanvas = document.querySelector('.app canvas');
+export function capturePostcardPng(arg1 = {}, arg2 = null) {
+  const isLegacySignature = arg2 && typeof arg2 === 'object' && arg1 && typeof arg1 === 'object' && 'width' in arg1;
+  const opts = isLegacySignature ? arg2 : (arg1 || {});
+  const glCanvas = isLegacySignature
+    ? arg1
+    : (opts.canvas || document.querySelector('.app canvas'));
   if (!glCanvas) return false;
 
-  const width = Math.max(1200, glCanvas.width || 1600);
-  const height = Math.max(750, glCanvas.height || 1000);
+  const {
+    title = 'Stellar Atlas',
+    subtitle = 'HYG v3.8 (CC BY-SA)',
+    metaLeft = '',
+    metaRight = '',
+    backgroundColor = '#000008',
+    isNightVision = false,
+  } = opts;
+
+  const { width, height } = computePostcardDimensions(glCanvas.width, glCanvas.height);
   const footerHeight = Math.round(height * 0.11);
   const outCanvas = document.createElement('canvas');
   outCanvas.width = width;
@@ -248,24 +303,24 @@ export function capturePostcardPng({
   const baseTop = height - Math.round(footerHeight * 0.62);
   const subTop = height - Math.round(footerHeight * 0.26);
 
-  ctx.fillStyle = isNightVision ? '#ff6b6b' : '#e8f2ff';
-  ctx.font = `600 ${Math.round(height * 0.024)}px Inter, system-ui, sans-serif`;
+  ctx.fillStyle = isNightVision ? '#ff6b6b' : '#f4f1ea';
+  ctx.font = `600 ${Math.round(height * 0.028)}px "Cormorant Garamond", Georgia, serif`;
   ctx.textBaseline = 'middle';
   ctx.fillText(`✦ ${title}`, padX, baseTop);
 
-  ctx.fillStyle = isNightVision ? 'rgba(255, 130, 130, 0.78)' : 'rgba(176, 208, 255, 0.82)';
-  ctx.font = `400 ${Math.round(height * 0.015)}px Inter, system-ui, sans-serif`;
+  ctx.fillStyle = isNightVision ? 'rgba(255, 130, 130, 0.8)' : 'rgba(226, 222, 210, 0.82)';
+  ctx.font = `400 ${Math.round(height * 0.015)}px "Plus Jakarta Sans", system-ui, sans-serif`;
   ctx.fillText(subtitle, padX, subTop);
 
   ctx.textAlign = 'right';
   if (metaLeft) {
-    ctx.fillStyle = isNightVision ? '#ff8585' : '#b8dcff';
-    ctx.font = `500 ${Math.round(height * 0.016)}px Inter, system-ui, sans-serif`;
+    ctx.fillStyle = isNightVision ? '#ff8585' : '#e8c373';
+    ctx.font = `500 ${Math.round(height * 0.0155)}px "JetBrains Mono", ui-monospace, monospace`;
     ctx.fillText(metaLeft, width - padX, baseTop);
   }
   if (metaRight) {
-    ctx.fillStyle = isNightVision ? 'rgba(255, 120, 120, 0.7)' : 'rgba(155, 190, 240, 0.72)';
-    ctx.font = `400 ${Math.round(height * 0.014)}px Inter, system-ui, sans-serif`;
+    ctx.fillStyle = isNightVision ? 'rgba(255, 120, 120, 0.72)' : 'rgba(226, 222, 210, 0.72)';
+    ctx.font = `400 ${Math.round(height * 0.0135)}px "JetBrains Mono", ui-monospace, monospace`;
     ctx.fillText(metaRight, width - padX, subTop);
   }
 
